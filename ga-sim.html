@@ -1,0 +1,2827 @@
+  <!DOCTYPE html>
+  <html lang="en">
+  <head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GA Car Simulation</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "./node_modules/three/build/three.module.min.js",
+      "three/addons/": "./node_modules/three/examples/jsm/"
+    }
+  }
+  </script>
+
+  <style>
+  :root {
+    --green:  #3ddc84;
+    --blue:   #4eb8ff;
+    --amber:  #f0a500;
+    --red:    #f87171;
+    --purple: #a78bfa;
+    --bg:     #090b0a;
+    --panel:  rgba(8,12,10,0.90);
+    --border: rgba(61,220,132,0.14);
+    --mono:   'IBM Plex Mono', monospace;
+    --sans:   'IBM Plex Sans', sans-serif;
+  }
+  *, *::before, *::after { box-sizing:border-box; margin:0; padding:0; }
+  html,body { width:100%; height:100%; overflow:hidden; background:var(--bg); font-family:var(--sans); }
+
+  #c { position:fixed; inset:0; display:block; width:100%; height:100%; }
+
+  .panel {
+    position:fixed;
+    background:var(--panel);
+    backdrop-filter:blur(20px);
+    -webkit-backdrop-filter:blur(20px);
+    border:1px solid var(--border);
+    border-radius:12px;
+    padding:14px 16px;
+    z-index:20;
+    pointer-events:none;
+    user-select:none;
+  }
+  #panel-gen     { top:18px; left:18px; min-width:215px; }
+  #panel-fitness { top:18px; right:18px; min-width:200px; }
+  #panel-sensors { bottom:18px; left:18px; min-width:240px; }
+  #panel-nn      { bottom:18px; right:18px; width:220px; }
+
+  .panel-title {
+    font-family:var(--mono); font-size:9px; font-weight:600;
+    letter-spacing:0.14em; text-transform:uppercase; color:var(--green); margin-bottom:10px;
+  }
+  .stat-row { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:2px 0; }
+  .stat-lbl { font-family:var(--mono); font-size:10px; color:rgba(255,255,255,0.32); text-transform:uppercase; letter-spacing:0.05em; }
+  .stat-val { font-family:var(--mono); font-size:11px; color:#d8e4da; font-weight:500; }
+  .stat-val.green  { color:var(--green); }
+  .stat-val.amber  { color:var(--amber); }
+  .stat-val.blue   { color:var(--blue); }
+
+  .fit-bar-wrap { height:3px; background:rgba(255,255,255,0.07); border-radius:2px; margin-top:10px; overflow:hidden; }
+  .fit-bar-fill { height:100%; background:linear-gradient(90deg,var(--blue),var(--green)); border-radius:2px; transition:width .5s ease; }
+
+  .sensor-bars { display:flex; gap:4px; align-items:flex-end; height:48px; margin-top:10px; }
+  .sbar-col { display:flex; flex-direction:column; align-items:center; gap:3px; flex:1; }
+  .sbar-bg  { width:100%; background:rgba(255,255,255,0.05); border-radius:2px; height:40px; position:relative; overflow:hidden; }
+  .sbar-fill { position:absolute; bottom:0; left:0; width:100%; border-radius:2px; transition:height .1s ease, background .1s; }
+  .sbar-lbl { font-family:var(--mono); font-size:7px; color:rgba(255,255,255,0.28); }
+
+  #nn-canvas    { border-radius:6px; display:block; }
+  #chart-canvas { border-radius:4px; display:block; margin-top:8px; }
+
+  #controls-hint {
+    position:fixed; bottom:18px; left:50%; transform:translateX(-50%);
+    background:var(--panel); backdrop-filter:blur(14px);
+    border:1px solid rgba(255,255,255,0.07); border-radius:50px;
+    padding:6px 20px; font-family:var(--mono); font-size:10px;
+    color:rgba(255,255,255,0.3); z-index:20; pointer-events:none;
+  }
+
+  #gen-flash {
+    position:fixed; top:50%; left:50%; transform:translate(-50%,-50%);
+    font-family:var(--mono); font-size:36px; font-weight:600;
+    color:var(--green); text-shadow:0 0 40px rgba(61,220,132,0.9);
+    opacity:0; pointer-events:none; z-index:50; transition:opacity .25s;
+  }
+
+  .topbtn {
+    position:fixed; top:18px;
+    border-radius:50px; font-family:var(--mono); font-size:11px;
+    font-weight:600; padding:7px 20px; cursor:pointer; z-index:30;
+    letter-spacing:0.06em; border:1px solid; transition:background .15s;
+  }
+  #btn-speed {
+    left:50%; transform:translateX(-50%);
+    background:rgba(61,220,132,0.10); border-color:rgba(61,220,132,0.28); color:var(--green);
+  }
+  #btn-speed:hover   { background:rgba(61,220,132,0.22); }
+  #btn-restart {
+    left:calc(50% + 128px); transform:none;
+    background:rgba(248,113,113,0.08); border-color:rgba(248,113,113,0.22); color:var(--red);
+  }
+  #btn-restart:hover { background:rgba(248,113,113,0.18); }
+  #btn-corrosion {
+    left:calc(50% + 260px); transform:none;
+    background:rgba(167,139,250,0.08); border-color:rgba(167,139,250,0.24); color:var(--purple);
+  }
+  #btn-corrosion:hover { background:rgba(167,139,250,0.20); }
+  #btn-astar {
+    left:calc(50% + 396px); transform:none;
+    background:rgba(248,113,113,0.08); border-color:rgba(248,113,113,0.22); color:var(--red);
+  }
+  #btn-astar:hover { background:rgba(248,113,113,0.18); }
+  #btn-player {
+    left:calc(50% + 548px); transform:none;
+    background:rgba(78,184,255,0.10); border-color:rgba(78,184,255,0.26); color:var(--blue);
+  }
+  #btn-player:hover { background:rgba(78,184,255,0.20); }
+  #btn-map {
+    left:18px; transform:none;
+    background:rgba(255,255,255,0.05); border-color:rgba(255,255,255,0.12); color:#d8e4da;
+  }
+  #btn-map:hover { background:rgba(255,255,255,0.12); }
+
+  #map-lobby {
+    position:fixed; inset:0; z-index:60;
+    display:none; align-items:center; justify-content:center;
+    background:radial-gradient(circle at top, rgba(78,184,255,0.10), transparent 30%), rgba(5,8,8,0.88);
+    backdrop-filter:blur(10px);
+  }
+  #map-lobby.visible { display:flex; }
+  .lobby-card {
+    width:min(780px, calc(100vw - 40px));
+    background:rgba(8,12,10,0.94);
+    border:1px solid rgba(61,220,132,0.16);
+    border-radius:18px;
+    box-shadow:0 24px 80px rgba(0,0,0,0.45);
+    padding:26px;
+  }
+  .lobby-title {
+    font-family:var(--mono); font-size:13px; letter-spacing:0.18em; text-transform:uppercase;
+    color:var(--green); margin-bottom:8px;
+  }
+  .lobby-subtitle {
+    font-family:var(--sans); font-size:14px; color:rgba(255,255,255,0.58); margin-bottom:22px;
+  }
+  .map-grid {
+    display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:16px;
+  }
+  .map-option {
+    background:rgba(255,255,255,0.03);
+    border:1px solid rgba(255,255,255,0.08);
+    border-radius:16px;
+    padding:18px;
+    cursor:pointer;
+    transition:transform .15s ease, border-color .15s ease, background .15s ease;
+  }
+  .map-option:hover {
+    transform:translateY(-2px);
+    border-color:rgba(78,184,255,0.35);
+    background:rgba(78,184,255,0.06);
+  }
+  .map-name {
+    font-family:var(--mono); font-size:12px; font-weight:600; letter-spacing:0.1em; text-transform:uppercase;
+    color:#eef6f0; margin-bottom:8px;
+  }
+  .map-desc {
+    font-family:var(--sans); font-size:13px; line-height:1.45; color:rgba(255,255,255,0.55);
+    margin-bottom:12px;
+  }
+  .map-meta {
+    display:flex; gap:8px; flex-wrap:wrap;
+  }
+  .map-pill {
+    border:1px solid rgba(61,220,132,0.16);
+    border-radius:999px;
+    padding:4px 8px;
+    font-family:var(--mono);
+    font-size:9px;
+    color:rgba(255,255,255,0.46);
+    text-transform:uppercase;
+    letter-spacing:0.08em;
+  }
+  @media (max-width: 720px) {
+    .map-grid { grid-template-columns:1fr; }
+  }
+  </style>
+  </head>
+  <body>
+
+  <div id="map-lobby">
+    <div class="lobby-card">
+      <div class="lobby-title">Select Map</div>
+      <div class="lobby-subtitle">Choose which track to load before the simulation starts.</div>
+      <div class="map-grid">
+        <div class="map-option" data-map-id="simpletrack">
+          <div class="map-name">Simple Track</div>
+          <div class="map-desc">Current GA test track with point-cloud corrosion data and the existing A* pipeline.</div>
+          <div class="map-meta">
+            <span class="map-pill">simpletrack.glb</span>
+            <span class="map-pill">simpletrack.csv</span>
+          </div>
+        </div>
+        <div class="map-option" data-map-id="spring">
+          <div class="map-name">Spring</div>
+          <div class="map-desc">Spring terrain map loaded cleanly from the GLB first, using your fixed spawn point.</div>
+          <div class="map-meta">
+            <span class="map-pill">spring.glb</span>
+            <span class="map-pill">spring.csv</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- HUD -->
+  <div id="panel-gen" class="panel">
+    <div class="panel-title">Genetic Algorithm</div>
+    <div class="stat-row"><span class="stat-lbl">Generation</span><span class="stat-val green" id="h-gen">1</span></div>
+    <div class="stat-row"><span class="stat-lbl">Status</span><span class="stat-val blue"  id="h-alive">▶ Running</span></div>
+    <div class="stat-row"><span class="stat-lbl">Cars</span><span class="stat-val"       id="h-pop">1</span></div>
+    <div class="stat-row"><span class="stat-lbl">Mutation</span><span class="stat-val amber" id="h-mut">5.0%</span></div>
+    <div class="stat-row"><span class="stat-lbl">Gen time</span><span class="stat-val"       id="h-time">0s</span></div>
+    <canvas id="chart-canvas" width="186" height="48"></canvas>
+  </div>
+
+  <div id="panel-fitness" class="panel">
+    <div class="panel-title">Fitness</div>
+    <div class="stat-row"><span class="stat-lbl">All-time best</span><span class="stat-val green" id="h-best">0.000</span></div>
+    <div class="stat-row"><span class="stat-lbl">Gen best</span><span class="stat-val blue"  id="h-bgen">0.000</span></div>
+    <div class="stat-row"><span class="stat-lbl">Speed</span><span class="stat-val"       id="h-avg">0 km/h</span></div>
+    <div class="stat-row"><span class="stat-lbl">Laps</span><span class="stat-val amber" id="h-laps">0</span></div>
+    <div class="stat-row"><span class="stat-lbl">Fastest Lap</span><span class="stat-val blue" id="h-fast">--</span></div>
+    <div class="stat-row"><span class="stat-lbl">Checkpoints</span><span class="stat-val amber" id="h-ckpt">0</span></div>
+    <div class="fit-bar-wrap"><div class="fit-bar-fill" id="fit-bar" style="width:0%"></div></div>
+  </div>
+
+  <div id="panel-sensors" class="panel">
+    <div class="panel-title">Best Car — Sensors</div>
+    <div class="sensor-bars" id="sensor-bars"></div>
+  </div>
+
+  <div id="panel-nn" class="panel">
+    <div class="panel-title">Neural Network</div>
+    <canvas id="nn-canvas" width="188" height="118"></canvas>
+  </div>
+
+  <div id="controls-hint">R — Restart &nbsp;·&nbsp; F — Fast mode &nbsp;·&nbsp; Camera follows best car</div>
+  <div id="gen-flash"></div>
+  <button class="topbtn" id="btn-map"     onclick="SIM.openMapLobby()">🗺 Map</button>
+  <button class="topbtn" id="btn-speed"   onclick="SIM.toggleSpeed()">⚡ Fast Mode: OFF (base x2.5)</button>
+  <button class="topbtn" id="btn-restart" onclick="SIM.restart()">↺ Restart</button>
+  <button class="topbtn" id="btn-corrosion" onclick="SIM.toggleCorrosionViz()">☣ Corrosion: OFF</button>
+  <button class="topbtn" id="btn-astar" onclick="SIM.toggleAStarViz()">△ A* Assist: ON</button>
+  <button class="topbtn" id="btn-player" onclick="SIM.togglePlayerControl()">🎮 Player: OFF</button>
+
+  <canvas id="c"></canvas>
+
+  <script type="module">
+  import * as THREE from 'three';
+  import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+  // ═══════════════════════════════════════════════════════════════════════
+  //  GA Car Simulation  —  Fixed Bicycle Model Physics
+  //  Proper lateral grip, slip angles, friction circle clamping.
+  //  No more vlat=0 hack.
+  // ═══════════════════════════════════════════════════════════════════════
+
+  /* ── CONFIG ─────────────────────────────────────────────────── */
+  const CFG = {
+    POP:        18,
+    NN_ARCH:    [8, 10, 6, 2],
+    SPAWN:      { X: 23, Y: 0.15, Z: 0, HEADING: 0 },
+    SIM_DT:     1 / 60,
+    NORMAL_MODE_MULT: 2.5,
+    FAST_MODE_MULT: 10,
+    MAX_SIM_STEPS_PER_FRAME: 24,
+    SENSOR_LEN: 22,
+    SENSOR_ANG: [-Math.PI/2, -Math.PI/4, 0, Math.PI/4, Math.PI/2],
+    SENSOR_STEP: 0.45,
+    SENSOR_FORWARD_OFFSET: 1.1,
+    SENSOR_EDGE_MARGIN: 0.85,
+    SENSOR_RESPONSE_EXP: 0.55,
+    STAGNATION_FRAMES: 360,
+    MUT_START:  0.12,
+    MUT_END:    0.01,
+    MUT_DECAY:  60,
+    ELITISM:    0.2,
+    TOURNAMENT_K: 5,
+    HOF_MUTANTS: 3,
+    STALL_GEN_THRESHOLD: 8,
+    STALL_MUT_BOOST: 1.65,
+    GEN_TIME:   35000,
+    TRACK: { WIDTH: 8.0 },
+
+    // ── Arcade Hybrid Physics ────────────────────────────────────
+    // Strategy: speed-blended kinematic ↔ dynamic model.
+    //
+    //   LOW speed  (< KIN_MIN):  pure kinematic (on-rails, snappy turns)
+    //   MID speed  (KIN_MIN → KIN_MAX): lerp kinematic yaw → dynamic yaw
+    //   HIGH speed (> KIN_MAX):  full dynamic (slip angles, lateral force)
+    //
+    // Result: car turns immediately at any speed, never spins on its own,
+    // but still feels like it has mass and inertia at high speed.
+    //
+    // Anti-spin safeguards:
+    //   • Hard omega cap (MAX_OMEGA)
+    //   • Strong YAW_DAMP each frame
+    //   • UNDERSTEER bias (CA_R > CA_F keeps rear planted)
+    PHYS: {
+      MASS:         800,      // kg
+      LF:           1.1,      // m  CG → front axle
+      LR:           1.3,      // m  CG → rear axle  (rear-biased = more stable)
+      WHEELBASE:    2.4,      // m
+      H_CG:         0.40,     // m  CG height
+
+      ENGINE_FORCE: 3800,     // N  (a bit more punch = fun)
+      BRAKE_FORCE:  5200,
+      MIN_THROTTLE: 0.2,      // keep cars moving so GA can learn
+      C_DRAG:       0.70,     // N/(m/s)²  aero drag
+      C_RR:         100.0,    // N/(m/s)   rolling resistance
+      // → top speed ≈ 26 m/s (~94 km/h)
+
+      // Cornering stiffness — kept moderate so slip angles stay small
+      CA_F:         40000,    // N/rad  front (lower = more turn-in)
+      CA_R:         52000,    // N/rad  rear  (higher = understeer, no spin)
+
+      MU:           1.5,      // peak friction (generous for arcade)
+      G:            9.81,
+
+      IZZ:          1200,      // kg·m²  lower = more yaw response
+
+      MAX_STEER:    0.95,     // rad (~26°)  wider steering range
+      STEER_RATE:   0.65,     // fast servo — snappy response
+
+      // Kinematic blend thresholds (m/s)
+      KIN_MIN:      4.0,      // below this: 100% kinematic
+      KIN_MAX:      15.0,     // above this: 100% dynamic
+
+      // Damping (per frame multipliers, applied every step)
+      LAT_DAMP:     0.82,     // aggressively bleed sideways velocity
+      YAW_DAMP:     0.88,     // aggressively bleed spin
+
+      // Hard yaw rate cap — physically impossible to spin faster than this
+      MAX_OMEGA:    2.0,      // rad/s  (~103 °/s)
+    },
+  };
+  const MAPS = {
+    simpletrack: {
+      id: 'simpletrack',
+      label: 'Simple Track',
+      trackGlb: 'models/simpletrack.glb?v=1',
+      corrosionCsv: 'simpletrack.csv?v=1',
+      dataMode: 'point_cloud',
+    },
+    spring: {
+      id: 'spring',
+      label: 'Spring',
+      trackGlb: 'models/spring.glb?v=1',
+      corrosionCsv: 'spring.csv?v=1',
+      dataMode: 'mesh_surface',
+      skipTrackData: true,
+      skipCsv: true,
+      terrainFollow: true,
+      modelScale: 1,
+      rotationY: 0,
+      carModelScale: 3.0,
+      driveSurfaceMargin: 0.9,
+      trackMaskPadding: 2.25,
+      surfaceSlopeMinY: 0.45,
+      surfaceStepHeight: 2.8,
+      spawn: { x: -20.267, y: 20.448, z: -15.039, heading: Math.PI * 0.5 },
+    },
+  };
+  const query = new URLSearchParams(location.search);
+  const queryMapId = query.get('map');
+  const hasSelectedMap = !!MAPS[queryMapId];
+  let currentMap = MAPS[queryMapId] || MAPS.simpletrack;
+  const TRACK = CFG.TRACK;
+  let TRACK_GLB = currentMap.trackGlb;
+  const TRACK_POINTS = Array.from({length:16},(_,i)=>{
+    const t = (i / 16) * Math.PI * 2;
+    return new THREE.Vector2(Math.cos(t) * 26, Math.sin(t) * 18);
+  });
+  const TRACK_CURVE = new THREE.CatmullRomCurve3(
+    TRACK_POINTS.map(p => new THREE.Vector3(p.x, 0, p.y)),
+    true,
+    'catmullrom',
+    0.35
+  );
+  const TRACK_CENTERLINE = TRACK_CURVE.getPoints(240);
+  const TRACK_SEGMENTS = TRACK_CENTERLINE.map(p => ({ x: p.x, z: p.z }));
+  const TRACK_HALF = TRACK.WIDTH * 0.5;
+  const TRACK_HALF_SQ = TRACK_HALF * TRACK_HALF;
+
+  /* ── TRACK HELPERS ─────────────────────────────────────────── */
+  function distToSegmentSq(px, pz, ax, az, bx, bz) {
+    const abx = bx - ax;
+    const abz = bz - az;
+    const apx = px - ax;
+    const apz = pz - az;
+    const abLenSq = abx * abx + abz * abz || 1;
+    const t = Math.max(0, Math.min(1, (apx * abx + apz * abz) / abLenSq));
+    const dx = apx - abx * t;
+    const dz = apz - abz * t;
+    return dx * dx + dz * dz;
+  }
+
+  function distToCenterlineSq(x, z) {
+    let min = Infinity;
+    for (let i = 0; i < TRACK_SEGMENTS.length; i++) {
+      const a = TRACK_SEGMENTS[i];
+      const b = TRACK_SEGMENTS[(i + 1) % TRACK_SEGMENTS.length];
+      const d = distToSegmentSq(x, z, a.x, a.z, b.x, b.z);
+      if (d < min) min = d;
+      if (min <= TRACK_HALF_SQ) return min;
+    }
+    return min;
+  }
+
+  const isTrackMask = (x, z) => {
+    if (!trackMaskReady) return false;
+    const ix = Math.floor(x / TRACK_MASK_CELL);
+    const iz = Math.floor(z / TRACK_MASK_CELL);
+    return trackMask.has(trackMaskKey(ix, iz));
+  };
+  const isTrackMaskExpanded = (x, z, padding = currentMap.trackMaskPadding ?? 0) => {
+    if (!trackMaskReady) return false;
+    const ix = Math.floor(x / TRACK_MASK_CELL);
+    const iz = Math.floor(z / TRACK_MASK_CELL);
+    const ring = Math.max(0, Math.ceil(padding / TRACK_MASK_CELL));
+    for (let dx = -ring; dx <= ring; dx++) {
+      for (let dz = -ring; dz <= ring; dz++) {
+        if (trackMask.has(trackMaskKey(ix + dx, iz + dz))) return true;
+      }
+    }
+    return false;
+  };
+
+  const onTrack = (x,z) => {
+    if (currentMap.skipTrackData) return true;
+    if (isSurfaceTrackMode()) {
+      if (trackMaskReady) return isTrackMaskExpanded(x, z);
+      if (!drivableSurfaceMeshes.length) refreshSurfaceMeshes();
+      return isDriveSurfaceAt(x, z);
+    }
+    if (trackMaskReady) return isTrackMask(x, z);
+    if (corrosionReady) return getCorrosionFactor(x, z) < CORROSION_OFFTRACK;
+    return distToCenterlineSq(x, z) <= TRACK_HALF_SQ;
+  };
+
+  const CHECKPOINTS = Array.from({length:40},(_,i)=>{
+    const p = TRACK_CURVE.getPointAt(i / 40);
+    return { x: p.x, z: p.z };
+  });
+
+  let CORROSION_CSV = currentMap.corrosionCsv;
+  const CORROSION_CELL = 4.0;
+  const CORROSION_RADIUS = 3.2;
+  const CORROSION_RADIUS_SQ = CORROSION_RADIUS * CORROSION_RADIUS;
+  const CORROSION_SLOW = 0.35;
+  const CORROSION_OFFTRACK = 0.55;
+  const CORROSION_BLOCK = 0.2;
+  const TRACK_MASK_CELL = 2.0;
+  const TRACK_MASK_MARGIN = 6;
+  const corrosionGrid = new Map();
+  const corrosionPointsRaw = [];
+  const trackMask = new Set();
+  const trackMaskClearance = new Map();
+  let corrosionReady = false;
+  let trackMaskReady = false;
+  let corrosionViz = null;
+  let corrosionVizOn = false;
+  let trackOffset = new THREE.Vector3(0, 0, 0);
+  let trackOffsetReady = false;
+  let astarViz = null;
+  let astarVizOn = true;
+  let astarAssistOn = true;
+  let astarPathPoints = [];
+  let astarPathProgress = [];
+  let astarPathLength = 0;
+  let trackMaskBounds = null;
+  let trackMaskCenter = new THREE.Vector2(0, 0);
+  let trackMaskMaxRadius = 0;
+  let loadedTrackModel = null;
+  let loadedTrackBounds = null;
+  let allSurfaceMeshes = [];
+  let drivableSurfaceMeshes = [];
+  let mapDataLoaded = false;
+  let trackDataReady = false;
+  let trackModelResolved = false;
+  const meshLabelByName = new Map();
+  const groundRaycaster = new THREE.Raycaster();
+  const groundRayDirection = new THREE.Vector3(0, -1, 0);
+  const groundRayUpDirection = new THREE.Vector3(0, 1, 0);
+
+  const corrosionKey = (ix, iz) => `${ix},${iz}`;
+  const trackMaskKey = (ix, iz) => `${ix},${iz}`;
+  const isSurfaceTrackMode = (map = currentMap) => map?.dataMode === 'mesh_labels' || map?.dataMode === 'mesh_surface';
+  const getActiveSensorLen = () => CFG.SENSOR_LEN * (currentMap.sensorScale ?? currentMap.modelScale ?? 1);
+  const getCarRideHeight = () => currentMap.carRideHeight ?? 0.15;
+  const shouldUseTerrainFollow = (map = currentMap) => isSurfaceTrackMode(map) && (map?.terrainFollow ?? !map?.skipTrackData);
+  const shouldUseModelOnlyDriveMode = (map = currentMap) => !!map?.skipTrackData;
+  const getWorldSpawnFromMapConfig = (map = currentMap) => {
+    if (!map?.spawn) return null;
+    const scale = map.modelScale ?? 1;
+    const rotationY = map.rotationY ?? 0;
+    const local = new THREE.Vector3(map.spawn.x * scale, map.spawn.y * scale, map.spawn.z * scale);
+    local.applyAxisAngle(new THREE.Vector3(0, 1, 0), rotationY);
+    return {
+      x: local.x + trackOffset.x,
+      y: local.y + trackOffset.y + 0.15,
+      z: local.z + trackOffset.z,
+      heading: (map.spawn.heading ?? 0) + rotationY,
+    };
+  };
+  const refreshSurfaceMeshes = () => {
+    allSurfaceMeshes = [];
+    drivableSurfaceMeshes = [];
+    if (!loadedTrackModel) return;
+    loadedTrackModel.updateMatrixWorld(true);
+    loadedTrackBounds = new THREE.Box3().setFromObject(loadedTrackModel);
+    loadedTrackModel.traverse(child => {
+      if (!child.isMesh) return;
+      allSurfaceMeshes.push(child);
+      if (currentMap.dataMode !== 'mesh_labels' || meshLabelByName.get(child.name) === 'track') {
+        drivableSurfaceMeshes.push(child);
+      }
+    });
+  };
+  const getHitWorldNormalY = hit => {
+    if (!hit?.face?.normal || !hit?.object?.matrixWorld) return 1;
+    return hit.face.normal.clone().transformDirection(hit.object.matrixWorld).y;
+  };
+  const selectPreferredSurfaceHit = (hits, preferredY = null) => {
+    if (!hits.length) return null;
+    if (!Number.isFinite(preferredY)) return hits[0];
+    const minUpY = currentMap.surfaceSlopeMinY ?? 0.35;
+    const snapUp = currentMap.surfaceSnapUp ?? 1.4;
+    const snapDown = currentMap.surfaceSnapDown ?? 6.0;
+    const validHits = hits.filter(hit => getHitWorldNormalY(hit) >= minUpY);
+    const searchHits = validHits.length ? validHits : hits;
+    const bandHits = searchHits.filter(hit => {
+      const dy = hit.point.y - preferredY;
+      return dy <= snapUp && dy >= -snapDown;
+    });
+    const candidates = bandHits.length ? bandHits : searchHits;
+    return candidates.reduce((best, hit) => {
+      if (!best) return hit;
+      const bestDy = Math.abs(best.point.y - preferredY);
+      const hitDy = Math.abs(hit.point.y - preferredY);
+      return hitDy < bestDy ? hit : best;
+    }, null);
+  };
+  const sampleSurfaceHitAt = (x, z, useDriveOnly = false, preferredY = null) => {
+    if (!loadedTrackModel) return null;
+    if (!loadedTrackBounds || !allSurfaceMeshes.length) refreshSurfaceMeshes();
+    const originY = (loadedTrackBounds?.max.y ?? CFG.SPAWN.Y) + 80;
+    const originMinY = (loadedTrackBounds?.min.y ?? 0) - 80;
+    const preferred = useDriveOnly ? drivableSurfaceMeshes : allSurfaceMeshes;
+    if (!preferred.length) return null;
+    groundRaycaster.set(new THREE.Vector3(x, originY, z), groundRayDirection);
+    let hits = groundRaycaster.intersectObjects(preferred, false);
+    if (hits.length) return selectPreferredSurfaceHit(hits, preferredY);
+    groundRaycaster.set(new THREE.Vector3(x, originMinY, z), groundRayUpDirection);
+    hits = groundRaycaster.intersectObjects(preferred, false);
+    return hits.length ? selectPreferredSurfaceHit(hits, preferredY) : null;
+  };
+  const sampleSurfacePointAt = (x, z, useDriveOnly = false, preferredY = null) => {
+    return sampleSurfaceHitAt(x, z, useDriveOnly, preferredY)?.point ?? null;
+  };
+  const isDriveSurfaceAt = (x, z, margin = currentMap.driveSurfaceMargin ?? 0.75) => {
+    if (!isSurfaceTrackMode()) return false;
+    if (!loadedTrackModel) return false;
+    const samples = [
+      [0, 0],
+      [margin, 0],
+      [-margin, 0],
+      [0, margin],
+      [0, -margin],
+    ];
+    return samples.some(([ox, oz]) => !!sampleSurfacePointAt(x + ox, z + oz, true));
+  };
+  const sampleGroundHeightAt = (x, z, preferDrive = true, preferredY = null) => {
+    const driveHit = preferDrive ? sampleSurfacePointAt(x, z, true, preferredY) : null;
+    if (driveHit) return driveHit.y + getCarRideHeight();
+    const anyHit = sampleSurfacePointAt(x, z, false, preferredY);
+    return anyHit ? anyHit.y + getCarRideHeight() : CFG.SPAWN.Y;
+  };
+  const addCorrosionPoint = (x, z) => {
+    const ix = Math.floor(x / CORROSION_CELL);
+    const iz = Math.floor(z / CORROSION_CELL);
+    const key = corrosionKey(ix, iz);
+    if (!corrosionGrid.has(key)) corrosionGrid.set(key, []);
+    corrosionGrid.get(key).push({ x, z });
+  };
+
+  const buildCorrosionGrid = () => {
+    corrosionGrid.clear();
+    corrosionPointsRaw.forEach(p => {
+      addCorrosionPoint(p.x + trackOffset.x, p.z + trackOffset.z);
+    });
+    corrosionReady = true;
+  };
+
+  const finalizeTrackMask = () => {
+    trackMaskClearance.clear();
+    trackMaskReady = trackMask.size > 0;
+    if (trackMaskReady) {
+      let sumX = 0, sumZ = 0, count = 0;
+      let minCellX = Infinity, maxCellX = -Infinity, minCellZ = Infinity, maxCellZ = -Infinity;
+      trackMask.forEach(key => {
+        const [ix, iz] = key.split(',').map(Number);
+        const x = (ix + 0.5) * TRACK_MASK_CELL;
+        const z = (iz + 0.5) * TRACK_MASK_CELL;
+        sumX += x;
+        sumZ += z;
+        count++;
+        if (x < minCellX) minCellX = x;
+        if (x > maxCellX) maxCellX = x;
+        if (z < minCellZ) minCellZ = z;
+        if (z > maxCellZ) maxCellZ = z;
+      });
+      trackMaskCenter.set(sumX / Math.max(1, count), sumZ / Math.max(1, count));
+      trackMaskBounds = { minX: minCellX, maxX: maxCellX, minZ: minCellZ, maxZ: maxCellZ };
+      trackMaskMaxRadius = Math.max(
+        Math.hypot(trackMaskBounds.minX - trackMaskCenter.x, trackMaskBounds.minZ - trackMaskCenter.y),
+        Math.hypot(trackMaskBounds.minX - trackMaskCenter.x, trackMaskBounds.maxZ - trackMaskCenter.y),
+        Math.hypot(trackMaskBounds.maxX - trackMaskCenter.x, trackMaskBounds.minZ - trackMaskCenter.y),
+        Math.hypot(trackMaskBounds.maxX - trackMaskCenter.x, trackMaskBounds.maxZ - trackMaskCenter.y)
+      ) + TRACK_MASK_CELL * 2;
+
+      const maxClearanceRing = 8;
+      trackMask.forEach(key => {
+        const [ix, iz] = key.split(',').map(Number);
+        let bestDistSq = Infinity;
+        for (let r = 1; r <= maxClearanceRing; r++) {
+          for (let dx = -r; dx <= r; dx++) {
+            for (let dz = -r; dz <= r; dz++) {
+              if (Math.abs(dx) !== r && Math.abs(dz) !== r) continue;
+              if (trackMask.has(trackMaskKey(ix + dx, iz + dz))) continue;
+              const d2 = dx * dx + dz * dz;
+              if (d2 < bestDistSq) bestDistSq = d2;
+            }
+          }
+          if (bestDistSq < Infinity) break;
+        }
+        const clearance = bestDistSq < Infinity ? Math.sqrt(bestDistSq) * TRACK_MASK_CELL : maxClearanceRing * TRACK_MASK_CELL;
+        trackMaskClearance.set(key, clearance);
+      });
+      buildAStarLine();
+    }
+  };
+
+  const buildTrackMask = () => {
+    if (!corrosionPointsRaw.length) return;
+    trackMask.clear();
+    const pts = corrosionPointsRaw.map(p => ({
+      x: p.x + trackOffset.x,
+      z: p.z + trackOffset.z,
+    }));
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    pts.forEach(p => {
+      minX = Math.min(minX, p.x);
+      maxX = Math.max(maxX, p.x);
+      minZ = Math.min(minZ, p.z);
+      maxZ = Math.max(maxZ, p.z);
+    });
+    minX -= TRACK_MASK_MARGIN;
+    maxX += TRACK_MASK_MARGIN;
+    minZ -= TRACK_MASK_MARGIN;
+    maxZ += TRACK_MASK_MARGIN;
+
+    const ix0 = Math.floor(minX / TRACK_MASK_CELL);
+    const ix1 = Math.ceil(maxX / TRACK_MASK_CELL);
+    const iz0 = Math.floor(minZ / TRACK_MASK_CELL);
+    const iz1 = Math.ceil(maxZ / TRACK_MASK_CELL);
+
+    const isBlocked = (ix, iz) => {
+      const x = (ix + 0.5) * TRACK_MASK_CELL;
+      const z = (iz + 0.5) * TRACK_MASK_CELL;
+      return getCorrosionFactor(x, z) >= CORROSION_BLOCK;
+    };
+
+    const startX = Math.floor(CFG.SPAWN.X / TRACK_MASK_CELL);
+    const startZ = Math.floor(CFG.SPAWN.Z / TRACK_MASK_CELL);
+    const queue = [[startX, startZ]];
+    const visited = new Set();
+
+    while (queue.length) {
+      const [ix, iz] = queue.shift();
+      const key = trackMaskKey(ix, iz);
+      if (visited.has(key)) continue;
+      if (ix < ix0 || ix > ix1 || iz < iz0 || iz > iz1) continue;
+      if (isBlocked(ix, iz)) continue;
+      visited.add(key);
+      trackMask.add(key);
+      queue.push([ix + 1, iz], [ix - 1, iz], [ix, iz + 1], [ix, iz - 1]);
+    }
+    finalizeTrackMask();
+  };
+
+  const buildTrackMaskFromLabeledMeshes = () => {
+    if (!loadedTrackModel || !meshLabelByName.size) return;
+    const trackMeshes = [];
+    const restrictMeshes = [];
+    const trackBoxes = [];
+    const restrictBoxes = [];
+    loadedTrackModel.updateMatrixWorld(true);
+    loadedTrackModel.traverse(child => {
+      if (!child.isMesh) return;
+      const label = meshLabelByName.get(child.name);
+      if (label === 'track') {
+        trackMeshes.push(child);
+        trackBoxes.push(new THREE.Box3().setFromObject(child));
+      }
+      if (label === 'restrict') {
+        restrictMeshes.push(child);
+        restrictBoxes.push(new THREE.Box3().setFromObject(child));
+      }
+    });
+    if (!trackMeshes.length) return;
+
+    trackMask.clear();
+    const bounds = new THREE.Box3();
+    trackMeshes.forEach(mesh => bounds.union(new THREE.Box3().setFromObject(mesh)));
+    const maxY = bounds.max.y + 200;
+    const minY = bounds.min.y - 200;
+    const down = new THREE.Vector3(0, -1, 0);
+    const up = new THREE.Vector3(0, 1, 0);
+    const raycaster = new THREE.Raycaster();
+    raycaster.firstHitOnly = true;
+
+    const ix0 = Math.floor((bounds.min.x - TRACK_MASK_MARGIN) / TRACK_MASK_CELL);
+    const ix1 = Math.ceil((bounds.max.x + TRACK_MASK_MARGIN) / TRACK_MASK_CELL);
+    const iz0 = Math.floor((bounds.min.z - TRACK_MASK_MARGIN) / TRACK_MASK_CELL);
+    const iz1 = Math.ceil((bounds.max.z + TRACK_MASK_MARGIN) / TRACK_MASK_CELL);
+
+    for (let ix = ix0; ix <= ix1; ix++) {
+      for (let iz = iz0; iz <= iz1; iz++) {
+        const x = (ix + 0.5) * TRACK_MASK_CELL;
+        const z = (iz + 0.5) * TRACK_MASK_CELL;
+        raycaster.set(new THREE.Vector3(x, maxY, z), down);
+        let hits = raycaster.intersectObjects(trackMeshes, false);
+        let trackHit = hits[0] || null;
+        if (!trackHit) {
+          raycaster.set(new THREE.Vector3(x, minY, z), up);
+          hits = raycaster.intersectObjects(trackMeshes, false);
+          trackHit = hits[0] || null;
+        }
+        if (!trackHit) continue;
+        if (restrictMeshes.length) {
+          raycaster.set(new THREE.Vector3(x, maxY, z), down);
+          let blockHits = raycaster.intersectObjects(restrictMeshes, false);
+          let blockHit = blockHits[0] || null;
+          if (!blockHit) {
+            raycaster.set(new THREE.Vector3(x, minY, z), up);
+            blockHits = raycaster.intersectObjects(restrictMeshes, false);
+            blockHit = blockHits[0] || null;
+          }
+          if (blockHit && Math.abs(blockHit.point.y - trackHit.point.y) <= TRACK_MASK_CELL * 1.5) continue;
+        }
+        trackMask.add(trackMaskKey(ix, iz));
+      }
+    }
+
+    if (!trackMask.size) {
+      const contains2D = (box, x, z) => x >= box.min.x && x <= box.max.x && z >= box.min.z && z <= box.max.z;
+      for (let ix = ix0; ix <= ix1; ix++) {
+        for (let iz = iz0; iz <= iz1; iz++) {
+          const x = (ix + 0.5) * TRACK_MASK_CELL;
+          const z = (iz + 0.5) * TRACK_MASK_CELL;
+          if (!trackBoxes.some(box => contains2D(box, x, z))) continue;
+          if (restrictBoxes.some(box => contains2D(box, x, z))) continue;
+          trackMask.add(trackMaskKey(ix, iz));
+        }
+      }
+    }
+
+    if (trackMask.size) {
+      let sumX = 0;
+      let sumZ = 0;
+      trackMask.forEach(key => {
+        const [ix, iz] = key.split(',').map(Number);
+        sumX += (ix + 0.5) * TRACK_MASK_CELL;
+        sumZ += (iz + 0.5) * TRACK_MASK_CELL;
+      });
+      CFG.SPAWN.X = sumX / trackMask.size;
+      CFG.SPAWN.Z = sumZ / trackMask.size;
+      CFG.SPAWN.HEADING = 0;
+    }
+
+    corrosionReady = false;
+    finalizeTrackMask();
+  };
+  const buildTrackMaskFromModelSurface = () => {
+    if (!loadedTrackModel) return;
+    refreshSurfaceMeshes();
+    if (!allSurfaceMeshes.length || !loadedTrackBounds) return;
+
+    trackMask.clear();
+    const candidateY = new Map();
+    const bounds = loadedTrackBounds.clone();
+    const ix0 = Math.floor((bounds.min.x - TRACK_MASK_MARGIN) / TRACK_MASK_CELL);
+    const ix1 = Math.ceil((bounds.max.x + TRACK_MASK_MARGIN) / TRACK_MASK_CELL);
+    const iz0 = Math.floor((bounds.min.z - TRACK_MASK_MARGIN) / TRACK_MASK_CELL);
+    const iz1 = Math.ceil((bounds.max.z + TRACK_MASK_MARGIN) / TRACK_MASK_CELL);
+    const slopeMinY = currentMap.surfaceSlopeMinY ?? 0.45;
+    const stepHeight = currentMap.surfaceStepHeight ?? 2.8;
+
+    for (let ix = ix0; ix <= ix1; ix++) {
+      for (let iz = iz0; iz <= iz1; iz++) {
+        const x = (ix + 0.5) * TRACK_MASK_CELL;
+        const z = (iz + 0.5) * TRACK_MASK_CELL;
+        const hit = sampleSurfaceHitAt(x, z, false);
+        if (!hit?.point) continue;
+        if (hit.face?.normal) {
+          const worldNormal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
+          if (worldNormal.y < slopeMinY) continue;
+        }
+        candidateY.set(trackMaskKey(ix, iz), hit.point.y);
+      }
+    }
+
+    if (!candidateY.size) return;
+
+    const mapSpawn = getWorldSpawnFromMapConfig();
+    const startX = mapSpawn?.x ?? CFG.SPAWN.X;
+    const startZ = mapSpawn?.z ?? CFG.SPAWN.Z;
+    const startIx = Math.floor(startX / TRACK_MASK_CELL);
+    const startIz = Math.floor(startZ / TRACK_MASK_CELL);
+    let startCell = null;
+
+    for (let r = 0; r <= 24 && !startCell; r++) {
+      for (let dx = -r; dx <= r && !startCell; dx++) {
+        for (let dz = -r; dz <= r; dz++) {
+          if (Math.abs(dx) !== r && Math.abs(dz) !== r) continue;
+          const ix = startIx + dx;
+          const iz = startIz + dz;
+          const key = trackMaskKey(ix, iz);
+          if (candidateY.has(key)) {
+            startCell = { ix, iz };
+            break;
+          }
+        }
+      }
+    }
+    if (!startCell) return;
+
+    const queue = [startCell];
+    const visited = new Set();
+    while (queue.length) {
+      const { ix, iz } = queue.shift();
+      const key = trackMaskKey(ix, iz);
+      if (visited.has(key) || !candidateY.has(key)) continue;
+      visited.add(key);
+      const y = candidateY.get(key);
+      trackMask.add(key);
+      for (const [dx, dz] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+        const nx = ix + dx;
+        const nz = iz + dz;
+        const nKey = trackMaskKey(nx, nz);
+        if (visited.has(nKey) || !candidateY.has(nKey)) continue;
+        if (Math.abs(candidateY.get(nKey) - y) <= stepHeight) queue.push({ ix: nx, iz: nz });
+      }
+    }
+
+    corrosionReady = false;
+    finalizeTrackMask();
+  };
+
+  const findNearestTrackCell = (x, z, maxRadius = 18) => {
+    const ix0 = Math.floor(x / TRACK_MASK_CELL);
+    const iz0 = Math.floor(z / TRACK_MASK_CELL);
+    if (trackMask.has(trackMaskKey(ix0, iz0))) return { ix: ix0, iz: iz0 };
+    for (let r = 1; r <= maxRadius; r++) {
+      for (let dx = -r; dx <= r; dx++) {
+        for (let dz = -r; dz <= r; dz++) {
+          if (Math.abs(dx) !== r && Math.abs(dz) !== r) continue;
+          const ix = ix0 + dx;
+          const iz = iz0 + dz;
+          if (trackMask.has(trackMaskKey(ix, iz))) return { ix, iz };
+        }
+      }
+    }
+    return null;
+  };
+
+  const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+
+  const alignClosedRoutePoints = (points, startX = CFG.SPAWN.X, startZ = CFG.SPAWN.Z, startHeading = CFG.SPAWN.HEADING) => {
+    if (!points || points.length < 4) return points;
+    const open = points.slice();
+    if (open[0].distanceToSquared(open[open.length - 1]) < 1e-6) open.pop();
+    if (open.length < 3) return points;
+
+    let startIdx = 0;
+    let bestDistSq = Infinity;
+    for (let i = 0; i < open.length; i++) {
+      const dx = open[i].x - startX;
+      const dz = open[i].z - startZ;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < bestDistSq) {
+        bestDistSq = d2;
+        startIdx = i;
+      }
+    }
+
+    const rotate = (arr, idx) => arr.slice(idx).concat(arr.slice(0, idx));
+    const forward = rotate(open, startIdx);
+    const reversedBase = open.slice().reverse();
+    const reversedIdx = Math.max(0, open.length - 1 - startIdx);
+    const reversed = rotate(reversedBase, reversedIdx);
+
+    const getHeadingError = (arr) => {
+      if (arr.length < 2) return Infinity;
+      const probe = Math.min(3, arr.length - 1);
+      const dx = arr[probe].x - arr[0].x;
+      const dz = arr[probe].z - arr[0].z;
+      const heading = Math.atan2(dx, dz);
+      return Math.abs(wrapAngle(heading - startHeading));
+    };
+
+    const ordered = getHeadingError(forward) <= getHeadingError(reversed) ? forward : reversed;
+    const closed = ordered.map(p => p.clone());
+    closed.push(ordered[0].clone());
+    return closed;
+  };
+
+  const buildAStarRouteData = (points) => {
+    astarPathPoints = points.map(p => new THREE.Vector2(p.x, p.z));
+    astarPathProgress = [0];
+    astarPathLength = 0;
+    for (let i = 1; i < astarPathPoints.length; i++) {
+      astarPathLength += astarPathPoints[i].distanceTo(astarPathPoints[i - 1]);
+      astarPathProgress.push(astarPathLength);
+    }
+  };
+
+  const sampleAStarPointAt = (progress) => {
+    if (astarPathPoints.length < 2) return null;
+    const p = Math.max(0, Math.min(astarPathLength, progress));
+    for (let i = 0; i < astarPathPoints.length - 1; i++) {
+      const p0 = astarPathPoints[i];
+      const p1 = astarPathPoints[i + 1];
+      const d0 = astarPathProgress[i];
+      const d1 = astarPathProgress[i + 1];
+      if (p > d1 && i < astarPathPoints.length - 2) continue;
+      const span = Math.max(1e-5, d1 - d0);
+      const t = Math.max(0, Math.min(1, (p - d0) / span));
+      const x = THREE.MathUtils.lerp(p0.x, p1.x, t);
+      const z = THREE.MathUtils.lerp(p0.y, p1.y, t);
+      const heading = Math.atan2(p1.x - p0.x, p1.y - p0.y);
+      return { x, z, heading };
+    }
+    const last = astarPathPoints[astarPathPoints.length - 1];
+    const prev = astarPathPoints[astarPathPoints.length - 2];
+    return { x: last.x, z: last.y, heading: Math.atan2(last.x - prev.x, last.y - prev.y) };
+  };
+
+  const sampleAStarGuidance = (x, z, heading, speed = 0, allowWithoutAssist = false) => {
+    if ((!astarAssistOn && !allowWithoutAssist) || astarPathPoints.length < 2) return null;
+    let bestDistSq = Infinity;
+    let bestProgress = 0;
+    let bestHeading = 0;
+    let bestCross = 0;
+    let bestSegLen = 1;
+    for (let i = 0; i < astarPathPoints.length - 1; i++) {
+      const a = astarPathPoints[i];
+      const b = astarPathPoints[i + 1];
+      const abx = b.x - a.x;
+      const abz = b.y - a.y;
+      const apx = x - a.x;
+      const apz = z - a.y;
+      const abLenSq = abx * abx + abz * abz || 1;
+      const t = Math.max(0, Math.min(1, (apx * abx + apz * abz) / abLenSq));
+      const qx = a.x + abx * t;
+      const qz = a.y + abz * t;
+      const dx = x - qx;
+      const dz = z - qz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < bestDistSq) {
+        bestDistSq = d2;
+        bestProgress = astarPathProgress[i] + Math.sqrt(abLenSq) * t;
+        bestHeading = Math.atan2(abx, abz);
+        bestCross = abx * apz - abz * apx;
+        bestSegLen = Math.sqrt(abLenSq);
+      }
+    }
+    const lookahead = sampleAStarPointAt(bestProgress + Math.max(6, 5 + speed * 0.9));
+    const target = lookahead ?? sampleAStarPointAt(bestProgress);
+    if (!target) return null;
+    const targetHeading = Math.atan2(target.x - x, target.z - z);
+    return {
+      progress: bestProgress,
+      offsetNorm: Math.min(1, Math.sqrt(bestDistSq) / (TRACK_HALF * 1.15)),
+      lateralErr: Math.max(-1, Math.min(1, bestCross / (Math.max(1e-5, bestSegLen) * TRACK_HALF))),
+      headingErr: wrapAngle(targetHeading - heading) / Math.PI,
+      turnAhead: wrapAngle(target.heading - heading) / Math.PI,
+      pathHeading: wrapAngle(bestHeading - heading) / Math.PI,
+    };
+  };
+
+  const getAStarNodeCost = (ix, iz) => {
+    let penalty = 0;
+    for (let dx = -2; dx <= 2; dx++) {
+      for (let dz = -2; dz <= 2; dz++) {
+        if (dx === 0 && dz === 0) continue;
+        const nx = ix + dx;
+        const nz = iz + dz;
+        if (trackMask.has(trackMaskKey(nx, nz))) continue;
+        const dist = Math.abs(dx) + Math.abs(dz);
+        penalty += Math.max(0, 4 - dist) * 1.4;
+      }
+    }
+    return 1 + penalty;
+  };
+
+  const getPathNeighbors = (ix, iz) => ([
+    [ix + 1, iz],
+    [ix - 1, iz],
+    [ix, iz + 1],
+    [ix, iz - 1],
+  ]);
+
+  const findBestTrackCellNear = (x, z, maxRadius = 18) => {
+    const ix0 = Math.floor(x / TRACK_MASK_CELL);
+    const iz0 = Math.floor(z / TRACK_MASK_CELL);
+    let best = null;
+    let bestScore = Infinity;
+    for (let r = 0; r <= maxRadius; r++) {
+      for (let dx = -r; dx <= r; dx++) {
+        for (let dz = -r; dz <= r; dz++) {
+          if (r > 0 && Math.abs(dx) !== r && Math.abs(dz) !== r) continue;
+          const ix = ix0 + dx;
+          const iz = iz0 + dz;
+          const key = trackMaskKey(ix, iz);
+          if (!trackMask.has(key)) continue;
+          const wx = (ix + 0.5) * TRACK_MASK_CELL;
+          const wz = (iz + 0.5) * TRACK_MASK_CELL;
+          const distSq = (wx - x) * (wx - x) + (wz - z) * (wz - z);
+          const score = distSq + (getAStarNodeCost(ix, iz) - 1) * TRACK_MASK_CELL * TRACK_MASK_CELL * 2.8;
+          if (score < bestScore) {
+            bestScore = score;
+            best = { ix, iz };
+          }
+        }
+      }
+    }
+    return best;
+  };
+
+  const traceRoutePointsFromDriveGrid = (drive, xVals, zVals) => {
+    const w = drive.length;
+    const h = drive[0]?.length || 0;
+    if (w < 20 || h < 20) return [];
+
+    const dirs4 = [[1,0],[-1,0],[0,1],[0,-1]];
+    const dirs8 = [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
+    const inBounds = (ix, iz) => ix >= 0 && iz >= 0 && ix < w && iz < h;
+    const closestIndex = (arr, value) => {
+      let best = 0;
+      let bestDist = Infinity;
+      for (let i = 0; i < arr.length; i++) {
+        const d = Math.abs(arr[i] - value);
+        if (d < bestDist) {
+          bestDist = d;
+          best = i;
+        }
+      }
+      return best;
+    };
+    const findNearestCellInMask = (sx, sz, mask, maxRadius = 24) => {
+      if (inBounds(sx, sz) && mask[sx][sz]) return { ix: sx, iz: sz };
+      for (let r = 1; r <= maxRadius; r++) {
+        for (let dx = -r; dx <= r; dx++) {
+          for (let dz = -r; dz <= r; dz++) {
+            if (Math.abs(dx) !== r && Math.abs(dz) !== r) continue;
+            const ix = sx + dx;
+            const iz = sz + dz;
+            if (inBounds(ix, iz) && mask[ix][iz]) return { ix, iz };
+          }
+        }
+      }
+      return null;
+    };
+
+    const startIx = closestIndex(xVals, CFG.SPAWN.X);
+    const startIz = closestIndex(zVals, CFG.SPAWN.Z);
+    const startDrive = findNearestCellInMask(startIx, startIz, drive, 30);
+    if (!startDrive) return [];
+
+    const component = Array.from({length: w}, () => new Uint8Array(h));
+    const queue = [[startDrive.ix, startDrive.iz]];
+    let qi = 0;
+    component[startDrive.ix][startDrive.iz] = 1;
+    let componentCount = 0;
+    while (qi < queue.length) {
+      const [ix, iz] = queue[qi++];
+      componentCount++;
+      for (const [dx, dz] of dirs4) {
+        const nx = ix + dx;
+        const nz = iz + dz;
+        if (!inBounds(nx, nz) || !drive[nx][nz] || component[nx][nz]) continue;
+        component[nx][nz] = 1;
+        queue.push([nx, nz]);
+      }
+    }
+    if (componentCount < 20) return [];
+
+    const clearance = Array.from({length: w}, () => new Int16Array(h).fill(-1));
+    const clearQueue = [];
+    qi = 0;
+    for (let ix = 0; ix < w; ix++) {
+      for (let iz = 0; iz < h; iz++) {
+        if (!component[ix][iz]) continue;
+        let boundary = false;
+        for (const [dx, dz] of dirs4) {
+          const nx = ix + dx;
+          const nz = iz + dz;
+          if (!inBounds(nx, nz) || !component[nx][nz]) {
+            boundary = true;
+            break;
+          }
+        }
+        if (boundary) {
+          clearance[ix][iz] = 0;
+          clearQueue.push([ix, iz]);
+        }
+      }
+    }
+    while (qi < clearQueue.length) {
+      const [ix, iz] = clearQueue[qi++];
+      for (const [dx, dz] of dirs4) {
+        const nx = ix + dx;
+        const nz = iz + dz;
+        if (!inBounds(nx, nz) || !component[nx][nz] || clearance[nx][nz] !== -1) continue;
+        clearance[nx][nz] = clearance[ix][iz] + 1;
+        clearQueue.push([nx, nz]);
+      }
+    }
+
+    const skeleton = Array.from({length: w}, (_, ix) => Uint8Array.from(component[ix]));
+    const neighborVals = (grid, ix, iz) => ([
+      grid[ix][iz - 1], grid[ix + 1][iz - 1], grid[ix + 1][iz], grid[ix + 1][iz + 1],
+      grid[ix][iz + 1], grid[ix - 1][iz + 1], grid[ix - 1][iz], grid[ix - 1][iz - 1],
+    ]);
+    let changed = true;
+    let passes = 0;
+    while (changed && passes < 80) {
+      changed = false;
+      passes++;
+      let remove = [];
+      for (let ix = 1; ix < w - 1; ix++) {
+        for (let iz = 1; iz < h - 1; iz++) {
+          if (!skeleton[ix][iz]) continue;
+          const n = neighborVals(skeleton, ix, iz);
+          const sum = n.reduce((a, b) => a + b, 0);
+          let transitions = 0;
+          for (let i = 0; i < n.length; i++) transitions += (!n[i] && n[(i + 1) % n.length]) ? 1 : 0;
+          if (sum >= 2 && sum <= 6 && transitions === 1 && n[0] * n[2] * n[4] === 0 && n[2] * n[4] * n[6] === 0) {
+            remove.push([ix, iz]);
+          }
+        }
+      }
+      if (remove.length) {
+        changed = true;
+        remove.forEach(([ix, iz]) => { skeleton[ix][iz] = 0; });
+      }
+      remove = [];
+      for (let ix = 1; ix < w - 1; ix++) {
+        for (let iz = 1; iz < h - 1; iz++) {
+          if (!skeleton[ix][iz]) continue;
+          const n = neighborVals(skeleton, ix, iz);
+          const sum = n.reduce((a, b) => a + b, 0);
+          let transitions = 0;
+          for (let i = 0; i < n.length; i++) transitions += (!n[i] && n[(i + 1) % n.length]) ? 1 : 0;
+          if (sum >= 2 && sum <= 6 && transitions === 1 && n[0] * n[2] * n[6] === 0 && n[0] * n[4] * n[6] === 0) {
+            remove.push([ix, iz]);
+          }
+        }
+      }
+      if (remove.length) {
+        changed = true;
+        remove.forEach(([ix, iz]) => { skeleton[ix][iz] = 0; });
+      }
+    }
+
+    const startSkeleton = findNearestCellInMask(startDrive.ix, startDrive.iz, skeleton, 30) || startDrive;
+    if (!startSkeleton) return [];
+
+    const keyOf = (ix, iz) => `${ix},${iz}`;
+    const getNeighbors = (mask, ix, iz) => {
+      const out = [];
+      for (const [dx, dz] of dirs8) {
+        const nx = ix + dx;
+        const nz = iz + dz;
+        if (inBounds(nx, nz) && mask[nx][nz]) out.push({ ix: nx, iz: nz, dx, dz });
+      }
+      return out;
+    };
+
+    const route = [];
+    const visited = new Map();
+    let current = { ix: startSkeleton.ix, iz: startSkeleton.iz };
+    let prev = null;
+    let prevDir = { x: 0, z: 1 };
+    for (let step = 0; step < componentCount * 2; step++) {
+      route.push({ ix: current.ix, iz: current.iz });
+      const curKey = keyOf(current.ix, current.iz);
+      visited.set(curKey, (visited.get(curKey) || 0) + 1);
+      let neighbors = getNeighbors(skeleton, current.ix, current.iz).filter(n => !(prev && n.ix === prev.ix && n.iz === prev.iz));
+      if (!neighbors.length) {
+        neighbors = getNeighbors(component, current.ix, current.iz).filter(n => !(prev && n.ix === prev.ix && n.iz === prev.iz));
+      }
+      if (!neighbors.length) break;
+
+      let best = null;
+      let bestScore = -Infinity;
+      for (const n of neighbors) {
+        if (n.ix === startSkeleton.ix && n.iz === startSkeleton.iz && route.length > 40) {
+          best = n;
+          bestScore = Infinity;
+          break;
+        }
+        const len = Math.hypot(n.dx, n.dz) || 1;
+        const forward = (n.dx / len) * prevDir.x + (n.dz / len) * prevDir.z;
+        const revisit = visited.get(keyOf(n.ix, n.iz)) || 0;
+        const score = forward * 2.5 + clearance[n.ix][n.iz] * 1.2 - revisit * 8;
+        if (score > bestScore) {
+          bestScore = score;
+          best = n;
+        }
+      }
+      if (!best) break;
+      prev = current;
+      current = { ix: best.ix, iz: best.iz };
+      const len = Math.hypot(best.dx, best.dz) || 1;
+      prevDir = { x: best.dx / len, z: best.dz / len };
+      if (current.ix === startSkeleton.ix && current.iz === startSkeleton.iz && route.length > 40) {
+        route.push({ ix: current.ix, iz: current.iz });
+        break;
+      }
+    }
+
+    if (route.length < 24) return [];
+    const points = [];
+    route.forEach(cell => {
+      const p = new THREE.Vector3(xVals[cell.ix], 0.16, zVals[cell.iz]);
+      if (!points.length || points[points.length - 1].distanceToSquared(p) > 1e-4) points.push(p);
+    });
+    if (points.length < 12) return [];
+    const curve = new THREE.CatmullRomCurve3(points.slice(0, -1).map(p => p.clone()), true, 'catmullrom', 0.2);
+    const smoothed = curve.getPoints(Math.max(260, points.length * 5));
+    if (smoothed.length && smoothed[0].distanceToSquared(smoothed[smoothed.length - 1]) > 1e-6) {
+      smoothed.push(smoothed[0].clone());
+    }
+    return alignClosedRoutePoints(smoothed);
+  };
+
+  const buildRoutePointsFromTrackMask = () => {
+    if (!trackMaskReady || !trackMaskBounds) return [];
+    const ix0 = Math.floor(trackMaskBounds.minX / TRACK_MASK_CELL);
+    const ix1 = Math.floor(trackMaskBounds.maxX / TRACK_MASK_CELL);
+    const iz0 = Math.floor(trackMaskBounds.minZ / TRACK_MASK_CELL);
+    const iz1 = Math.floor(trackMaskBounds.maxZ / TRACK_MASK_CELL);
+    const w = ix1 - ix0 + 1;
+    const h = iz1 - iz0 + 1;
+    const xVals = Array.from({length: w}, (_, ix) => (ix0 + ix + 0.5) * TRACK_MASK_CELL);
+    const zVals = Array.from({length: h}, (_, iz) => (iz0 + iz + 0.5) * TRACK_MASK_CELL);
+    const drive = Array.from({length: w}, () => new Uint8Array(h));
+    trackMask.forEach(key => {
+      const [ix, iz] = key.split(',').map(Number);
+      const gx = ix - ix0;
+      const gz = iz - iz0;
+      if (gx >= 0 && gz >= 0 && gx < w && gz < h) drive[gx][gz] = 1;
+    });
+    return traceRoutePointsFromDriveGrid(drive, xVals, zVals);
+  };
+
+  const buildMaskRoutePoints = () => {
+    if (!corrosionPointsRaw.length || !trackOffsetReady) return [];
+
+    const pts = corrosionPointsRaw.map(p => ({
+      x: p.x + trackOffset.x,
+      z: p.z + trackOffset.z,
+    }));
+    const inferGridStep = (values) => {
+      const sorted = [...values].sort((a, b) => a - b);
+      const diffs = [];
+      for (let i = 1; i < sorted.length; i++) {
+        const d = sorted[i] - sorted[i - 1];
+        if (d > 1e-4) diffs.push(d);
+      }
+      if (!diffs.length) return 0.5;
+      diffs.sort((a, b) => a - b);
+      const sample = diffs.slice(0, Math.max(1, Math.floor(diffs.length * 0.25)));
+      return Math.max(0.05, sample[Math.floor(sample.length / 2)] || diffs[0]);
+    };
+
+    const gridX = inferGridStep(pts.map(p => p.x));
+    const gridZ = inferGridStep(pts.map(p => p.z));
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    pts.forEach(p => {
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.z < minZ) minZ = p.z;
+      if (p.z > maxZ) maxZ = p.z;
+    });
+    const originX = minX - gridX * 0.5;
+    const originZ = minZ - gridZ * 0.5;
+    const w = Math.max(1, Math.round((maxX - minX) / gridX) + 1);
+    const h = Math.max(1, Math.round((maxZ - minZ) / gridZ) + 1);
+    if (w < 20 || h < 20) return [];
+
+    const xVals = Array.from({length: w}, (_, ix) => originX + (ix + 0.5) * gridX);
+    const zVals = Array.from({length: h}, (_, iz) => originZ + (iz + 0.5) * gridZ);
+    const danger = Array.from({length: w}, () => new Uint8Array(h));
+    pts.forEach(p => {
+      const ix = Math.max(0, Math.min(w - 1, Math.floor((p.x - originX) / gridX)));
+      const iz = Math.max(0, Math.min(h - 1, Math.floor((p.z - originZ) / gridZ)));
+      danger[ix][iz] = 1;
+    });
+
+    const drive = Array.from({length: w}, () => new Uint8Array(h));
+    for (let ix = 0; ix < w; ix++) {
+      for (let iz = 0; iz < h; iz++) {
+        drive[ix][iz] = danger[ix][iz] ? 0 : 1;
+      }
+    }
+    return traceRoutePointsFromDriveGrid(drive, xVals, zVals);
+  };
+
+  const findAStarPathKeys = (startCell, goalCell) => {
+    const startKey = trackMaskKey(startCell.ix, startCell.iz);
+    const goalKey = trackMaskKey(goalCell.ix, goalCell.iz);
+    if (startKey === goalKey) return [startKey];
+
+    const heuristic = (ix, iz) => Math.abs(ix - goalCell.ix) + Math.abs(iz - goalCell.iz);
+    const open = [startKey];
+    const openSet = new Set([startKey]);
+    const cameFrom = new Map();
+    const gScore = new Map([[startKey, 0]]);
+    const fScore = new Map([[startKey, heuristic(startCell.ix, startCell.iz)]]);
+
+    while (open.length) {
+      let current = open[0];
+      let bestF = fScore.get(current) ?? Infinity;
+      for (const key of open) {
+        const score = fScore.get(key) ?? Infinity;
+        if (score < bestF) {
+          bestF = score;
+          current = key;
+        }
+      }
+
+      if (current === goalKey) {
+        const path = [current];
+        let cur = current;
+        while (cameFrom.has(cur)) {
+          cur = cameFrom.get(cur);
+          path.push(cur);
+        }
+        path.reverse();
+        return path;
+      }
+
+      open.splice(open.indexOf(current), 1);
+      openSet.delete(current);
+      const [ix, iz] = current.split(',').map(Number);
+      for (const [nx, nz] of getPathNeighbors(ix, iz)) {
+        const nKey = trackMaskKey(nx, nz);
+        if (!trackMask.has(nKey)) continue;
+        const stepCost = 0.5 * (getAStarNodeCost(ix, iz) + getAStarNodeCost(nx, nz));
+        const tentative = (gScore.get(current) ?? Infinity) + stepCost;
+        if (tentative < (gScore.get(nKey) ?? Infinity)) {
+          cameFrom.set(nKey, current);
+          gScore.set(nKey, tentative);
+          fScore.set(nKey, tentative + heuristic(nx, nz));
+          if (!openSet.has(nKey)) {
+            open.push(nKey);
+            openSet.add(nKey);
+          }
+        }
+      }
+    }
+
+    return [];
+  };
+
+  const buildAStarLoopKeys = () => {
+    const anchorCells = [];
+    const anchorSamples = 48;
+    for (let i = 0; i < anchorSamples; i++) {
+      const p = TRACK_CURVE.getPointAt(i / anchorSamples);
+      const cell = findBestTrackCellNear(p.x, p.z, 14);
+      if (!cell) continue;
+      const last = anchorCells[anchorCells.length - 1];
+      if (!last || Math.abs(last.ix - cell.ix) + Math.abs(last.iz - cell.iz) > 1) {
+        anchorCells.push(cell);
+      }
+    }
+
+    while (anchorCells.length > 2) {
+      const first = anchorCells[0];
+      const last = anchorCells[anchorCells.length - 1];
+      if (Math.abs(first.ix - last.ix) + Math.abs(first.iz - last.iz) <= 2) anchorCells.pop();
+      else break;
+    }
+
+    if (anchorCells.length < 3) return [];
+
+    const routeKeys = [];
+    for (let i = 0; i < anchorCells.length; i++) {
+      const start = anchorCells[i];
+      const goal = anchorCells[(i + 1) % anchorCells.length];
+      const seg = findAStarPathKeys(start, goal);
+      if (!seg.length) return [];
+      if (routeKeys.length) seg.shift();
+      routeKeys.push(...seg);
+    }
+
+    const deduped = routeKeys.filter((key, idx) => idx === 0 || key !== routeKeys[idx - 1]);
+    if (deduped.length) deduped.push(deduped[0]);
+    return deduped;
+  };
+
+  const buildRoutePointsFromKeys = (routeKeys) => {
+    const rawPoints = routeKeys.map(key => {
+      const [ix, iz] = key.split(',').map(Number);
+      return new THREE.Vector3(
+        (ix + 0.5) * TRACK_MASK_CELL,
+        0.16,
+        (iz + 0.5) * TRACK_MASK_CELL
+      );
+    });
+    if (rawPoints.length < 4) return rawPoints;
+
+    const simplified = [rawPoints[0]];
+    for (let i = 1; i < rawPoints.length - 1; i++) {
+      const prev = simplified[simplified.length - 1];
+      const cur = rawPoints[i];
+      if (prev.distanceToSquared(cur) >= (TRACK_MASK_CELL * TRACK_MASK_CELL * 1.5)) {
+        simplified.push(cur);
+      }
+    }
+    simplified.push(rawPoints[rawPoints.length - 1]);
+
+    const curvePoints = simplified.slice(0, -1).map(p => p.clone());
+    const curve = new THREE.CatmullRomCurve3(curvePoints, true, 'catmullrom', 0.35);
+    const smoothed = curve.getPoints(Math.max(140, Math.min(420, curvePoints.length * 5)));
+    if (smoothed.length && smoothed[0].distanceToSquared(smoothed[smoothed.length - 1]) > 1e-6) {
+      smoothed.push(smoothed[0].clone());
+    }
+    return smoothed;
+  };
+
+  const buildAStarLine = () => {
+    if (!trackMaskReady) return;
+    let points = isSurfaceTrackMode() ? buildRoutePointsFromTrackMask() : buildMaskRoutePoints();
+    if (points.length < 4 && !isSurfaceTrackMode()) {
+      const routeKeys = buildAStarLoopKeys();
+      if (!routeKeys.length) return;
+      points = alignClosedRoutePoints(buildRoutePointsFromKeys(routeKeys));
+      if (points.length < 4) return;
+    }
+    if (points.length < 4) return;
+
+    buildAStarRouteData(points);
+
+    if (astarViz) {
+      scene.remove(astarViz);
+      astarViz.traverse(obj => {
+        if (obj.geometry) obj.geometry.dispose();
+        if (obj.material) {
+          if (Array.isArray(obj.material)) obj.material.forEach(m => m.dispose());
+          else obj.material.dispose();
+        }
+      });
+      astarViz = null;
+    }
+
+    astarViz = new THREE.Group();
+    const geo = new THREE.BufferGeometry().setFromPoints(points);
+    const lineMat = new THREE.LineBasicMaterial({ color: 0xff3b3b, transparent: true, opacity: 0.95, depthTest: false });
+    const line = new THREE.Line(geo, lineMat);
+    line.renderOrder = 10;
+    astarViz.add(line);
+
+    const nodePoints = points.filter((_, i) => i % 6 === 0);
+    if (!nodePoints.length || nodePoints[nodePoints.length - 1].distanceToSquared(points[points.length - 1]) > 1e-6) {
+      nodePoints.push(points[points.length - 1].clone());
+    }
+
+    const triGeo = new THREE.CircleGeometry(0.26, 3);
+    triGeo.rotateX(-Math.PI * 0.5);
+    const triMat = new THREE.MeshBasicMaterial({ color: 0xff3b3b, transparent: true, opacity: 0.95, depthTest: false });
+    const triangles = new THREE.InstancedMesh(triGeo, triMat, nodePoints.length);
+    triangles.renderOrder = 11;
+    const triMatrix = new THREE.Matrix4();
+    const triRotation = new THREE.Matrix4();
+    const triTranslation = new THREE.Matrix4();
+    for (let i = 0; i < nodePoints.length; i++) {
+      const p = nodePoints[i];
+      const next = nodePoints[Math.min(i + 1, nodePoints.length - 1)];
+      const dx = next.x - p.x;
+      const dz = next.z - p.z;
+      const yaw = Math.atan2(dx, dz);
+      triRotation.makeRotationY(yaw);
+      triTranslation.makeTranslation(p.x, 0.2, p.z);
+      triMatrix.multiplyMatrices(triTranslation, triRotation);
+      triangles.setMatrixAt(i, triMatrix);
+    }
+    triangles.instanceMatrix.needsUpdate = true;
+    astarViz.add(triangles);
+    astarViz.visible = astarVizOn;
+    scene.add(astarViz);
+  };
+
+  const buildCorrosionViz = () => {
+    if (corrosionViz) {
+      scene.remove(corrosionViz);
+      corrosionViz.geometry.dispose();
+      corrosionViz.material.dispose();
+      corrosionViz = null;
+    }
+    if (isSurfaceTrackMode()) {
+      if (!trackMaskReady || !trackMask.size) return;
+      const geo = new THREE.CylinderGeometry(0.55, 0.55, 0.05, 8);
+      const mat = new THREE.MeshStandardMaterial({color:0xff4fd4, emissive:0x7d0a52, emissiveIntensity:0.5, transparent:true, opacity:0.55});
+      const count = trackMask.size;
+      corrosionViz = new THREE.InstancedMesh(geo, mat, count);
+      const m = new THREE.Matrix4();
+      let i = 0;
+      trackMask.forEach(key => {
+        const [ix, iz] = key.split(',').map(Number);
+        const x = (ix + 0.5) * TRACK_MASK_CELL;
+        const z = (iz + 0.5) * TRACK_MASK_CELL;
+        const y = sampleGroundHeightAt(x, z, true) - getCarRideHeight() + 0.05;
+        m.makeTranslation(x, y, z);
+        corrosionViz.setMatrixAt(i++, m);
+      });
+      corrosionViz.instanceMatrix.needsUpdate = true;
+      corrosionViz.visible = corrosionVizOn;
+      scene.add(corrosionViz);
+      return;
+    }
+    const geo = new THREE.CylinderGeometry(0.35, 0.35, 0.06, 10);
+    const mat = new THREE.MeshStandardMaterial({color:0xff4fd4, emissive:0x7d0a52, emissiveIntensity:0.5});
+    const count = corrosionPointsRaw.length;
+    corrosionViz = new THREE.InstancedMesh(geo, mat, count);
+    const m = new THREE.Matrix4();
+    for (let i = 0; i < count; i++) {
+      const p = corrosionPointsRaw[i];
+      m.makeTranslation(p.x + trackOffset.x, 0.08, p.z + trackOffset.z);
+      corrosionViz.setMatrixAt(i, m);
+    }
+    corrosionViz.instanceMatrix.needsUpdate = true;
+    corrosionViz.visible = corrosionVizOn;
+    scene.add(corrosionViz);
+  };
+
+  function resolveTrackDataIfReady() {
+    if (!mapDataLoaded || !trackModelResolved) return;
+    if (currentMap.skipTrackData) {
+      corrosionReady = false;
+      trackMask.clear();
+      trackMaskClearance.clear();
+      trackMaskReady = false;
+      trackMaskBounds = null;
+      astarPathPoints = [];
+      astarPathProgress = [];
+      astarPathLength = 0;
+      trackDataReady = true;
+      tryStartSimulation();
+      return;
+    }
+    if (isSurfaceTrackMode()) {
+      if (currentMap.dataMode === 'mesh_labels') buildTrackMaskFromLabeledMeshes();
+      else buildTrackMaskFromModelSurface();
+      const mapSpawn = getWorldSpawnFromMapConfig();
+      if (mapSpawn) {
+        CFG.SPAWN.X = mapSpawn.x;
+        CFG.SPAWN.Y = mapSpawn.y;
+        CFG.SPAWN.Z = mapSpawn.z;
+        CFG.SPAWN.HEADING = mapSpawn.heading;
+      } else if (astarPathPoints.length > 1) {
+        const a = astarPathPoints[0];
+        const b = astarPathPoints[1];
+        CFG.SPAWN.X = a.x;
+        CFG.SPAWN.Z = a.y;
+        CFG.SPAWN.HEADING = Math.atan2(b.x - a.x, b.y - a.y);
+      }
+      if (trackMaskReady) {
+        const nearestSpawnCell = findNearestTrackCell(CFG.SPAWN.X, CFG.SPAWN.Z, 36);
+        if (nearestSpawnCell) {
+          CFG.SPAWN.X = (nearestSpawnCell.ix + 0.5) * TRACK_MASK_CELL;
+          CFG.SPAWN.Z = (nearestSpawnCell.iz + 0.5) * TRACK_MASK_CELL;
+          CFG.SPAWN.Y = sampleGroundHeightAt(CFG.SPAWN.X, CFG.SPAWN.Z, true);
+        }
+      }
+      if (corrosionVizOn) buildCorrosionViz();
+      trackDataReady = trackMaskReady;
+    } else {
+      if (trackOffsetReady) {
+        buildCorrosionGrid();
+        buildTrackMask();
+        buildCorrosionViz();
+      }
+      trackDataReady = true;
+    }
+    tryStartSimulation();
+  }
+
+  const loadCorrosionCSV = async () => {
+    try {
+      if (currentMap.skipTrackData || currentMap.skipCsv) {
+        corrosionPointsRaw.length = 0;
+        meshLabelByName.clear();
+        mapDataLoaded = true;
+        resolveTrackDataIfReady();
+        return;
+      }
+      corrosionPointsRaw.length = 0;
+      meshLabelByName.clear();
+      const res = await fetch(CORROSION_CSV, { cache: 'no-store' });
+      const text = await res.text();
+      const lines = text.trim().split(/\r?\n/);
+      if (currentMap.dataMode === 'mesh_labels') {
+        for (let i = 1; i < lines.length; i++) {
+          const line = lines[i].trim();
+          if (!line) continue;
+          const cols = line.split(',');
+          const name = (cols[0] || '').trim().replace(/^"|"$/g, '');
+          const type = (cols[1] || '').trim();
+          if (!name || (type !== 'track' && type !== 'restrict')) continue;
+          meshLabelByName.set(name, type);
+        }
+        mapDataLoaded = true;
+        console.log(`Map labels loaded: ${meshLabelByName.size} tagged meshes`);
+        resolveTrackDataIfReady();
+        return;
+      }
+      for (let i = 1; i < lines.length; i++) {
+        const line = lines[i].trim();
+        if (!line) continue;
+        const [xStr, , zStr] = line.split(',');
+        const x = parseFloat(xStr);
+        const z = parseFloat(zStr);
+        if (!Number.isFinite(x) || !Number.isFinite(z)) continue;
+        corrosionPointsRaw.push({ x, z });
+      }
+      mapDataLoaded = true;
+      resolveTrackDataIfReady();
+      console.log(`Corrosion map loaded: ${lines.length - 1} pts`);
+    } catch (err) {
+      console.warn('Corrosion CSV load failed:', err);
+    }
+  };
+
+  const getCorrosionFactor = (x, z) => {
+    if (!corrosionReady) return 0;
+    const ix = Math.floor(x / CORROSION_CELL);
+    const iz = Math.floor(z / CORROSION_CELL);
+    let minDistSq = Infinity;
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        const pts = corrosionGrid.get(corrosionKey(ix + dx, iz + dz));
+        if (!pts) continue;
+        for (const p of pts) {
+          const ddx = x - p.x;
+          const ddz = z - p.z;
+          const d2 = ddx * ddx + ddz * ddz;
+          if (d2 < minDistSq) minDistSq = d2;
+        }
+      }
+    }
+    if (minDistSq > CORROSION_RADIUS_SQ) return 0;
+    const dist = Math.sqrt(minDistSq);
+    return 1 - dist / CORROSION_RADIUS;
+  };
+
+  const makeObstacle = (t, side, radius) => {
+    const p = TRACK_CURVE.getPointAt(t);
+    const tan = TRACK_CURVE.getTangentAt(t);
+    const normal = new THREE.Vector2(-tan.z, tan.x).normalize();
+    const offset = (TRACK_HALF - radius - 0.6) * side;
+    return { x: p.x + normal.x * offset, z: p.z + normal.y * offset, r: radius };
+  };
+
+  const OBSTACLES = [];
+
+  const raycastObstacle = (cx, cz, dx, dz, maxDist) => {
+    let hit = Infinity;
+    for (const obs of OBSTACLES) {
+      const px = obs.x - cx;
+      const pz = obs.z - cz;
+      const proj = px * dx + pz * dz;
+      if (proj <= 0 || proj >= maxDist) continue;
+      const distSq = (px * px + pz * pz) - proj * proj;
+      const rSq = obs.r * obs.r;
+      if (distSq > rSq) continue;
+      const thc = Math.sqrt(rSq - distSq);
+      const t = Math.max(0, proj - thc);
+      if (t < hit) hit = t;
+    }
+    return hit === Infinity ? null : hit;
+  };
+
+  const hitObstacle = (x, z) => {
+    for (const obs of OBSTACLES) {
+      const dx = x - obs.x;
+      const dz = z - obs.z;
+      if (dx * dx + dz * dz <= (obs.r + 0.55) * (obs.r + 0.55)) return true;
+    }
+    return false;
+  };
+
+  const getSensorOrigin = (cx, cz, ha) => ({
+    x: cx + Math.sin(ha) * CFG.SENSOR_FORWARD_OFFSET,
+    z: cz + Math.cos(ha) * CFG.SENSOR_FORWARD_OFFSET,
+  });
+
+  const sensorTrackBlocked = (x, z, dx, dz) => {
+    const px = dz;
+    const pz = -dx;
+    const m = CFG.SENSOR_EDGE_MARGIN;
+    return (
+      !onTrack(x, z) ||
+      !onTrack(x + px * m, z + pz * m) ||
+      !onTrack(x - px * m, z - pz * m)
+    );
+  };
+
+  const normalizeSensorDistance = (dist) => {
+    const sensorLen = getActiveSensorLen();
+    const t = Math.max(0, Math.min(1, dist / sensorLen));
+    return 1 - Math.pow(t, CFG.SENSOR_RESPONSE_EXP);
+  };
+
+  const castRayDistance = (cx, cz, ha, la) => {
+    const sensorLen = getActiveSensorLen();
+    const a = ha + la, dx = Math.sin(a), dz = Math.cos(a);
+    const origin = getSensorOrigin(cx, cz, ha);
+    const obsHit = raycastObstacle(origin.x, origin.z, dx, dz, sensorLen);
+    const maxDist = obsHit == null ? sensorLen : Math.min(sensorLen, obsHit);
+    for (let d = 0; d <= maxDist; d += CFG.SENSOR_STEP) {
+      if (d >= maxDist) return maxDist;
+      const rx = origin.x + dx * d;
+      const rz = origin.z + dz * d;
+      if (sensorTrackBlocked(rx, rz, dx, dz)) {
+        let lo = Math.max(0, d - CFG.SENSOR_STEP);
+        let hi = d;
+        for (let i = 0; i < 5; i++) {
+          const mid = (lo + hi) * 0.5;
+          const mx = origin.x + dx * mid;
+          const mz = origin.z + dz * mid;
+          if (!sensorTrackBlocked(mx, mz, dx, dz)) lo = mid; else hi = mid;
+        }
+        return hi;
+      }
+    }
+    return maxDist;
+  };
+
+  /* ── NEURAL NETWORK ─────────────────────────────────────────── */
+  class NeuralNet {
+    constructor(arch) {
+      this.arch = arch;
+      let wc = 0;
+      for (let l=0;l<arch.length-1;l++) wc += (arch[l]+1)*arch[l+1];
+      this.genome = new Float32Array(wc);
+      this.activations = arch.map(n => new Float32Array(n));
+      this.lastOut = null;
+    }
+    randomise() {
+      let ptr = 0;
+      for (let l=0;l<this.arch.length-1;l++) {
+        const scale = Math.sqrt(2.0 / (this.arch[l] + this.arch[l+1]));
+        const count = (this.arch[l] + 1) * this.arch[l+1];
+        for (let i=0;i<count;i++) this.genome[ptr++] = (Math.random()*2-1) * scale;
+      }
+    }
+    forward(inputs) {
+      let ptr=0;
+      let cur=this.activations[0];
+      cur.set(inputs);
+      const {arch,genome} = this;
+      for (let l=0;l<arch.length-1;l++) {
+        const ins=arch[l], outs=arch[l+1], isLast=l===arch.length-2;
+        const nxt = this.activations[l+1];
+        for (let o=0;o<outs;o++) {
+          let s = genome[ptr+ins];
+          for (let i=0;i<ins;i++) s += cur[i]*genome[ptr+i];
+          nxt[o] = isLast ? (o===0 ? 1/(1+Math.exp(-s)) : Math.tanh(s)) : Math.tanh(s);
+          ptr += ins+1;
+        }
+        cur = nxt;
+      }
+      return (this.lastOut = cur);
+    }
+    clone() {
+      const n = new NeuralNet(this.arch);
+      n.genome.set(this.genome);
+      return n;
+    }
+  }
+
+  /* ── GA HELPERS ─────────────────────────────────────────────── */
+  const mutate = (g, rate) => {
+    const c = g.slice();
+    for (let i=0;i<c.length;i++) if(Math.random()<rate) c[i]+=(Math.random()*2-1)*0.35;
+    return c;
+  };
+  const crossover = (a,b) => {
+    const c = new Float32Array(a.length);
+    for (let i=0;i<a.length;i++) c[i] = Math.random() < 0.5 ? a[i] : b[i];
+    return c;
+  };
+  const tournament = (cars, k=4) => {
+    let best=null;
+    for(let i=0;i<k;i++){
+      const c=cars[Math.floor(Math.random()*cars.length)];
+      if(!best||c.fitness>best.fitness) best=c;
+    }
+    return best;
+  };
+
+  /* ── CAR — Proper Bicycle Model Physics ────────────────────── */
+  //
+  //  Coordinate frame (LOCAL):
+  //    vlong  = forward velocity (+ve = forward)
+  //    vlat   = lateral velocity (+ve = rightward)
+  //    omega  = yaw rate         (+ve = turning right)
+  //
+  //  Slip angles (SAE convention, positive = tyre sideslipping leftward):
+  //    α_f = atan2(vlat + ω·LF,  |vlong|) − δ   (δ = steer angle)
+  //    α_r = atan2(vlat − ω·LR,  |vlong|)
+  //
+  //  Lateral tyre force (linear Pacejka):
+  //    Fy = −CA · α        (positive α → force pushes car leftward)
+  //
+  //  Friction circle limit:
+  //    |Fy| ≤ μ · Fz       (Fz = axle normal load with weight transfer)
+  //
+  //  Equations of motion:
+  //    a_lat  = (Fy_f + Fy_r) / MASS
+  //    a_yaw  = (Fy_f·LF − Fy_r·LR) / IZZ
+  //
+  //  Reconstruct world velocity:
+  //    vx = vlong·sinH + vlat·cosH
+  //    vz = vlong·cosH − vlat·sinH
+  //
+  class Car {
+    constructor(meshObj, nn) {
+      this.meshObj  = meshObj;
+      this.mesh     = meshObj.group;
+      this.nn       = nn;
+      this.wheelRot = 0;
+      this.isPlayer = false;
+      this.reset();
+    }
+
+    reset() {
+      this.x = CFG.SPAWN.X; this.z = CFG.SPAWN.Z; this.heading = CFG.SPAWN.HEADING;
+      this.vlong = 0; this.vlat = 0; this.omega = 0;
+      this.steerAngle = 0;
+      this.alive = true; this.fitness = 0;
+      this.laps = 0; this.ckptsHit = 0; this.nextCkpt = 0;
+      this.frames = 0; this.bestLapTime = Infinity;
+      this.dist = 0; this.speed_ms = 0;
+      this.lastRays = null; this.lastRayDistances = null; this.stagnation = 0;
+      this.pathProgress = 0; this.bestPathProgress = 0;
+      this.rawPathProgress = 0; this.prevRawPathProgress = 0; this.pathLapOffset = 0;
+      this.frontX = this.x + Math.sin(this.heading) * (CFG.PHYS.WHEELBASE * 0.5);
+      this.frontZ = this.z + Math.cos(this.heading) * (CFG.PHYS.WHEELBASE * 0.5);
+      this.rearX = this.x - Math.sin(this.heading) * (CFG.PHYS.WHEELBASE * 0.5);
+      this.rearZ = this.z - Math.cos(this.heading) * (CFG.PHYS.WHEELBASE * 0.5);
+      this.y = shouldUseTerrainFollow() ? sampleGroundHeightAt(this.x, this.z, true, CFG.SPAWN.Y - getCarRideHeight()) : CFG.SPAWN.Y;
+      this.mesh.visible = true;
+      this.mesh.position.set(CFG.SPAWN.X, this.y, CFG.SPAWN.Z);
+      this.mesh.rotation.y = CFG.SPAWN.HEADING;
+      this.meshObj.frontPivots.forEach(p => p.rotation.y = 0);
+    }
+
+    update(dt) {
+      if (!this.alive) return;
+      const P  = CFG.PHYS;
+
+      // ── 1. Sensors → NN ──────────────────────────────────────
+      const rayDistances = CFG.SENSOR_ANG.map(a => castRayDistance(this.x, this.z, this.heading, a));
+      const rays = rayDistances.map(normalizeSensorDistance);
+      this.lastRays = rays;
+      this.lastRayDistances = rayDistances;
+      const hasRouteProgress = trackMaskReady && astarPathPoints.length > 1;
+      const useAStarAssist = hasRouteProgress && astarAssistOn;
+      const isPlayerControlled = playerControlOn && this.isPlayer;
+      const guidanceIn = sampleAStarGuidance(this.x, this.z, this.heading, Math.abs(this.vlong)) || {
+        headingErr: 0,
+        turnAhead: 0,
+        lateralErr: 0,
+        progress: 0,
+        offsetNorm: 0,
+      };
+      const corrosion = getCorrosionFactor(this.x, this.z);
+      const corrosionPenalty = 1 - CORROSION_SLOW * corrosion;
+      let throttle = 0;
+      let brakeInput = 0;
+      let steerCmd = 0;
+      if (isPlayerControlled) {
+        throttle = (playerInput.KeyW ? 1 : 0) * corrosionPenalty;
+        brakeInput = playerInput.KeyS ? 1 : 0;
+        steerCmd = (playerInput.KeyA ? 1 : 0) - (playerInput.KeyD ? 1 : 0);
+      } else {
+        const nnInputs = rays.concat([guidanceIn.headingErr, guidanceIn.turnAhead, guidanceIn.lateralErr]);
+        const out = this.nn.forward(nnInputs);
+        throttle = Math.max(P.MIN_THROTTLE, out[0]) * corrosionPenalty;
+        steerCmd = out[1];
+        if (useAStarAssist) {
+          const assistSteer = Math.max(
+            -1,
+            Math.min(1, guidanceIn.headingErr * 1.15 + guidanceIn.turnAhead * 0.85 - guidanceIn.lateralErr * 0.45)
+          );
+          steerCmd = steerCmd * 0.3 + assistSteer * 0.7;
+          const assistSlow = Math.min(0.4, Math.abs(guidanceIn.headingErr) * 0.22 + Math.abs(guidanceIn.turnAhead) * 0.18);
+          throttle *= (1 - assistSlow);
+        }
+        if (Math.abs(steerCmd) < 0.04) steerCmd = 0;
+      }
+
+      // Servo — fast response for snappy arcade feel
+      const targetSteer = steerCmd * P.MAX_STEER * (isPlayerControlled ? 0.2125 : 1);
+      this.steerAngle  += (targetSteer - this.steerAngle) * P.STEER_RATE;
+
+      // ── 2. Longitudinal forces ────────────────────────────────
+      if (brakeInput > 0) {
+        const brakeStep = 22 * brakeInput * dt;
+        if (this.vlong > 0) this.vlong = Math.max(0, this.vlong - brakeStep);
+        else if (this.vlong < 0) this.vlong = Math.min(0, this.vlong + brakeStep);
+      } else if (throttle > 0) {
+        this.vlong += throttle * 16 * dt;
+      } else {
+        const coastStep = 6 * dt;
+        if (this.vlong > 0) this.vlong = Math.max(0, this.vlong - coastStep);
+        else if (this.vlong < 0) this.vlong = Math.min(0, this.vlong + coastStep);
+      }
+
+      this.vlong = Math.max(0, Math.min(22.5, this.vlong));
+      const speed = Math.abs(this.vlong);
+      const prevHeading = this.heading;
+      const travel = this.vlong * dt;
+      const halfWheelbase = P.WHEELBASE * 0.45;
+      const slipAngle = Math.atan(Math.tan(this.steerAngle) * 0.5);
+      const turnRate = speed > 1e-4 ? (this.vlong / Math.max(1e-5, P.WHEELBASE)) * Math.tan(this.steerAngle) : 0;
+      this.heading += turnRate * dt;
+      if (!Number.isFinite(this.heading)) this.heading = prevHeading;
+      const moveHeading = this.heading + slipAngle;
+      this.x += Math.sin(moveHeading) * travel;
+      this.z += Math.cos(moveHeading) * travel;
+      this.omega = (this.heading - prevHeading) / Math.max(1e-5, dt);
+      this.vlat = 0;
+      this.frontX = this.x + Math.sin(this.heading) * halfWheelbase;
+      this.frontZ = this.z + Math.cos(this.heading) * halfWheelbase;
+      this.rearX = this.x - Math.sin(this.heading) * halfWheelbase;
+      this.rearZ = this.z - Math.cos(this.heading) * halfWheelbase;
+      this.y = shouldUseTerrainFollow() ? sampleGroundHeightAt(this.x, this.z, true, this.y - getCarRideHeight()) : CFG.SPAWN.Y;
+      this.dist += Math.max(0, travel);
+      this.speed_ms = speed;
+
+      this.mesh.position.set(this.x, this.y, this.z);
+      this.mesh.rotation.y = this.heading;
+      this.wheelRot += this.vlong * dt * 3.5;
+      this.meshObj.allWheelMeshes.forEach(w => w.rotation.x = this.wheelRot);
+      this.meshObj.frontPivots.forEach(p => p.rotation.y = this.steerAngle);
+
+      // ── 7. Collision / track bounds ──────────────────────────
+      if (!onTrack(this.x, this.z) || hitObstacle(this.x, this.z)) {
+        this.vlong = 0; this.vlat = 0; this.omega = 0;
+        this.alive = false; this.mesh.visible = false; return;
+      }
+
+      // ── 8. Checkpoints & fitness ─────────────────────────────
+      this.frames++;
+      if (shouldUseModelOnlyDriveMode()) {
+        this.stagnation = 0;
+        this.fitness = this.dist + this.speed_ms * 0.25;
+        return;
+      }
+      const guidanceNow = sampleAStarGuidance(this.x, this.z, this.heading, speed, true) || {
+        progress: 0,
+        offsetNorm: 1,
+        headingErr: 0,
+        turnAhead: 0,
+        lateralErr: 0,
+      };
+      const prevRawPathProgress = this.rawPathProgress;
+      const rawPathProgress = guidanceNow.progress;
+      this.rawPathProgress = rawPathProgress;
+      if (hasRouteProgress && astarPathLength > 1) {
+        if (prevRawPathProgress - rawPathProgress > astarPathLength * 0.5) {
+          this.laps++;
+          this.pathLapOffset += astarPathLength;
+          const lapTime = this.frames * dt;
+          if (lapTime < this.bestLapTime) this.bestLapTime = lapTime;
+          this.frames = 0;
+        }
+        this.pathProgress = this.pathLapOffset + rawPathProgress;
+        const routeCheckpointCount = CHECKPOINTS.length;
+        this.ckptsHit = Math.max(0, Math.min(routeCheckpointCount - 1, Math.floor((rawPathProgress / astarPathLength) * routeCheckpointCount)));
+      } else {
+        this.pathProgress = rawPathProgress;
+      }
+      if (!trackMaskReady) {
+        const ck = CHECKPOINTS[this.nextCkpt];
+        if ((this.x - ck.x)**2 + (this.z - ck.z)**2 < 5.0 * 5.0) {
+          this.ckptsHit++;
+          this.nextCkpt++;
+          this.stagnation = 0;
+          if (this.nextCkpt >= CHECKPOINTS.length) {
+            this.nextCkpt = 0;
+            this.laps++;
+            const lapTime = this.frames * dt;
+            if (lapTime < this.bestLapTime) this.bestLapTime = lapTime;
+            this.frames = 0;
+          }
+        } else if (++this.stagnation > CFG.STAGNATION_FRAMES) {
+          // 6 seconds without a checkpoint → stuck / going backwards
+          this.alive = false; this.mesh.visible = false; return;
+        }
+      } else if (hasRouteProgress) {
+        if (this.pathProgress > this.bestPathProgress + 0.35) {
+          this.bestPathProgress = this.pathProgress;
+          this.stagnation = 0;
+        } else if (++this.stagnation > CFG.STAGNATION_FRAMES) {
+          this.alive = false; this.mesh.visible = false; return;
+        }
+      } else if (++this.stagnation > CFG.STAGNATION_FRAMES) {
+        this.alive = false; this.mesh.visible = false; return;
+      }
+
+      let minRay = Infinity;
+      for (let i = 0; i < rayDistances.length; i++) if (rayDistances[i] < minRay) minRay = rayDistances[i];
+      const edgePenalty = 1 - Math.max(0, Math.min(1, minRay / (getActiveSensorLen() * 0.55)));
+      let speedBonus = 0;
+      if (this.laps > 0 && this.bestLapTime < Infinity) speedBonus = 20 / this.bestLapTime;
+      const ckptScore = hasRouteProgress ? this.ckptsHit : (trackMaskReady ? 0 : this.ckptsHit);
+      const pathScore = hasRouteProgress && astarPathLength > 1 ? (this.pathProgress / astarPathLength) * 80 : 0;
+      const centerBonus = hasRouteProgress ? (1 - guidanceNow.offsetNorm) * 3.0 : 0;
+      this.fitness = (this.laps * 100) + ckptScore + speedBonus + pathScore + centerBonus + 0.06 * this.dist + this.frames * 0.015 - edgePenalty * 4.0;
+    }
+  }
+
+  /* ── THREE.JS SCENE ─────────────────────────────────────────── */
+  const canvas   = document.getElementById('c');
+  const renderer = new THREE.WebGLRenderer({canvas, antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.2;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+  const scene  = new THREE.Scene();
+
+  const sunDir = new THREE.Vector3(0.45, 0.85, 0.25).normalize();
+  const skyGeo = new THREE.SphereGeometry(420, 32, 16);
+  const skyMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uSunDir:  { value: sunDir },
+      uTop:     { value: new THREE.Color(0x2f5dff) },
+      uHorizon: { value: new THREE.Color(0xd9f2ff) },
+      uBottom:  { value: new THREE.Color(0xf8fbff) },
+      uTime:    { value: 0 },
+    },
+    vertexShader: `
+      varying vec3 vPos;
+      void main(){
+        vPos = (modelMatrix * vec4(position, 1.0)).xyz;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: `
+      uniform vec3 uSunDir;
+      uniform vec3 uTop;
+      uniform vec3 uHorizon;
+      uniform vec3 uBottom;
+      uniform float uTime;
+      varying vec3 vPos;
+
+      float hash(vec2 p){
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+      }
+
+      float noise(vec2 p){
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        float a = hash(i);
+        float b = hash(i + vec2(1.0, 0.0));
+        float c = hash(i + vec2(0.0, 1.0));
+        float d = hash(i + vec2(1.0, 1.0));
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(a, b, u.x) + (c - a) * u.y * (1.0 - u.x) + (d - b) * u.x * u.y;
+      }
+
+      float fbm(vec2 p){
+        float v = 0.0;
+        float a = 0.5;
+        for(int i = 0; i < 4; i++){
+          v += a * noise(p);
+          p *= 2.1;
+          a *= 0.5;
+        }
+        return v;
+      }
+
+      void main(){
+        vec3 dir = normalize(vPos);
+        float h = clamp(dir.y * 0.5 + 0.5, 0.0, 1.0);
+
+        vec3 sky = mix(uBottom, uHorizon, smoothstep(0.0, 0.45, h));
+        sky = mix(sky, uTop, smoothstep(0.3, 1.0, h));
+
+        float sun = max(dot(dir, uSunDir), 0.0);
+        float sunCore = pow(sun, 180.0);
+        float sunGlow = pow(sun, 10.0);
+        float sunBlur = pow(sun, 4.0);
+        sky += vec3(1.0, 0.9, 0.6) * sunCore * 3.0;
+        sky += vec3(1.0, 0.7, 0.3) * sunGlow * 0.55;
+        sky += vec3(1.0, 0.85, 0.65) * sunBlur * 0.35;
+
+        float n = hash(dir.xz * 22.0 + uTime * 0.02);
+        float haze = smoothstep(0.4, 0.8, n) * smoothstep(0.0, 0.45, 1.0 - h);
+        sky = mix(sky, sky + vec3(0.08, 0.1, 0.12), haze * 0.25);
+
+        vec2 cloudUv = dir.xz * 1.6 + vec2(uTime * 0.02, uTime * 0.012);
+        float cloud = fbm(cloudUv * 2.0);
+        float cloudSoft = smoothstep(0.48, 0.84, cloud);
+        float cloudBand = smoothstep(0.05, 0.55, h) * (1.0 - smoothstep(0.75, 0.98, h));
+        vec3 cloudColor = mix(vec3(0.96, 0.98, 1.0), vec3(1.0, 0.965, 0.92), sunBlur);
+        sky = mix(sky, sky * 0.85 + cloudColor, cloudSoft * cloudBand * 0.4);
+
+        gl_FragColor = vec4(sky, 1.0);
+      }`,
+    side: THREE.BackSide,
+    depthWrite: false,
+  });
+  const sky = new THREE.Mesh(skyGeo, skyMat);
+  scene.add(sky);
+  scene.fog = new THREE.FogExp2(0xc6ddff, 0.006);
+
+  const camera = new THREE.PerspectiveCamera(52, innerWidth/innerHeight, 0.1, 500);
+  camera.position.set(0, 28, 38);
+  camera.lookAt(0,0,0);
+
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 1.2));
+  const sun = new THREE.DirectionalLight(0xffffff, 4.5);
+  sun.position.copy(sunDir).multiplyScalar(140);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(1024,1024);
+  sun.shadow.camera.near = 1; sun.shadow.camera.far = 200;
+  sun.shadow.camera.left = -60; sun.shadow.camera.right = 60;
+  sun.shadow.camera.top  =  60; sun.shadow.camera.bottom= -60;
+  sun.shadow.bias = -0.001;
+  scene.add(sun);
+
+  /* ── BUILD TRACK ─────────────────────────────────────────────── */
+  function buildTrack() {
+    const trackGroup = new THREE.Group();
+    const obstacleGroup = new THREE.Group();
+    const gnd = new THREE.Mesh(
+      new THREE.CircleGeometry(90, 80),
+      new THREE.MeshStandardMaterial({color:0x151d10,roughness:1})
+    );
+    gnd.rotation.x = -Math.PI/2; gnd.receiveShadow = true;
+    trackGroup.add(gnd);
+
+    const centerPts = TRACK_CURVE.getPoints(260);
+    const leftPts = [];
+    const rightPts = [];
+    centerPts.forEach((p, i) => {
+      const n = centerPts[(i + 1) % centerPts.length];
+      const t = new THREE.Vector2(n.x - p.x, n.z - p.z).normalize();
+      const normal = new THREE.Vector2(-t.y, t.x);
+      leftPts.push(new THREE.Vector2(p.x + normal.x * TRACK_HALF, p.z + normal.y * TRACK_HALF));
+      rightPts.push(new THREE.Vector2(p.x - normal.x * TRACK_HALF, p.z - normal.y * TRACK_HALF));
+    });
+
+    const trackShape = new THREE.Shape();
+    trackShape.moveTo(leftPts[0].x, leftPts[0].y);
+    leftPts.forEach(pt => trackShape.lineTo(pt.x, pt.y));
+    for (let i = rightPts.length - 1; i >= 0; i--) {
+      trackShape.lineTo(rightPts[i].x, rightPts[i].y);
+    }
+    const trackMesh = new THREE.Mesh(
+      new THREE.ShapeGeometry(trackShape),
+      new THREE.MeshStandardMaterial({color:0x1e2018,roughness:0.88})
+    );
+    trackMesh.rotation.x = -Math.PI/2; trackMesh.position.y = 0.01; trackMesh.receiveShadow = true;
+    trackGroup.add(trackMesh);
+
+    const innerShape = new THREE.Shape();
+    innerShape.moveTo(rightPts[0].x, rightPts[0].y);
+    rightPts.forEach(pt => innerShape.lineTo(pt.x, pt.y));
+    const innerGrass = new THREE.Mesh(
+      new THREE.ShapeGeometry(innerShape),
+      new THREE.MeshStandardMaterial({color:0x1a3e14,roughness:1})
+    );
+    innerGrass.rotation.x = -Math.PI/2; innerGrass.position.y = 0.005;
+    trackGroup.add(innerGrass);
+
+    const edgeMat = new THREE.LineBasicMaterial({color:0x484840});
+    trackGroup.add(new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints(leftPts.map(p => new THREE.Vector3(p.x, 0.06, p.y))),
+      edgeMat
+    ));
+    trackGroup.add(new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints(rightPts.map(p => new THREE.Vector3(p.x, 0.06, p.y))),
+      edgeMat
+    ));
+
+    const ckMat = new THREE.LineBasicMaterial({color:0x3ddc84,transparent:true,opacity:0.10});
+    CHECKPOINTS.forEach((ck, i) => {
+      const tan = TRACK_CURVE.getTangentAt(i / CHECKPOINTS.length);
+      const normal = new THREE.Vector2(-tan.z, tan.x).normalize();
+      const a = new THREE.Vector3(ck.x + normal.x * TRACK_HALF * 0.95, 0.1, ck.z + normal.y * TRACK_HALF * 0.95);
+      const b = new THREE.Vector3(ck.x - normal.x * TRACK_HALF * 0.95, 0.1, ck.z - normal.y * TRACK_HALF * 0.95);
+      trackGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]), ckMat));
+    });
+
+    const start = TRACK_CURVE.getPointAt(0);
+    const tan0 = TRACK_CURVE.getTangentAt(0);
+    const sf = new THREE.Mesh(
+      new THREE.PlaneGeometry(TRACK.WIDTH * 1.05, 0.35),
+      new THREE.MeshStandardMaterial({color:0xffff22})
+    );
+    sf.rotation.x = -Math.PI/2;
+    sf.rotation.z = Math.atan2(tan0.x, tan0.z);
+    sf.position.set(start.x, 0.06, start.z);
+    trackGroup.add(sf);
+
+    const kMats=[
+      new THREE.MeshStandardMaterial({color:0xcc2020,roughness:0.7}),
+      new THREE.MeshStandardMaterial({color:0xffffff,roughness:0.7}),
+    ];
+    const nK=90;
+    for(let i=0;i<nK;i++){
+      const t = i / nK;
+      const p = TRACK_CURVE.getPointAt(t);
+      const tan = TRACK_CURVE.getTangentAt(t);
+      const normal = new THREE.Vector2(-tan.z, tan.x).normalize();
+      const rot = Math.atan2(tan.x, tan.z);
+      [1, -1].forEach(side => {
+        const k = new THREE.Mesh(new THREE.BoxGeometry(1.1,0.10,0.55),kMats[i%2]);
+        k.position.set(p.x + normal.x * (TRACK_HALF + 0.5) * side, 0.05, p.z + normal.y * (TRACK_HALF + 0.5) * side);
+        k.rotation.y = rot;
+        trackGroup.add(k);
+      });
+    }
+
+    const wallMat = new THREE.MeshStandardMaterial({color:0x3a3a3f,roughness:0.85});
+    const nW = 64;
+    for (let i = 0; i < nW; i++) {
+      const t = i / nW;
+      const p = TRACK_CURVE.getPointAt(t);
+      const tan = TRACK_CURVE.getTangentAt(t);
+      const normal = new THREE.Vector2(-tan.z, tan.x).normalize();
+      const rot = Math.atan2(tan.x, tan.z);
+      const w = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.4, 0.45), wallMat);
+      w.position.set(p.x + normal.x * (TRACK_HALF + 1.9), 0.7, p.z + normal.y * (TRACK_HALF + 1.9));
+      w.rotation.y = rot;
+      w.castShadow = true;
+      trackGroup.add(w);
+    }
+
+    const obsMat = new THREE.MeshStandardMaterial({color:0x2b2d31,roughness:0.6,metalness:0.2});
+    const obsStripe = new THREE.MeshStandardMaterial({color:0xffb703,roughness:0.4,metalness:0.1});
+    OBSTACLES.forEach((obs, i) => {
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(obs.r, obs.r, 0.7, 14), obsMat);
+      base.position.set(obs.x, 0.35, obs.z);
+      base.castShadow = true; base.receiveShadow = true;
+      obstacleGroup.add(base);
+      const ring = new THREE.Mesh(new THREE.CylinderGeometry(obs.r * 1.05, obs.r * 1.05, 0.08, 12), obsStripe);
+      ring.position.set(obs.x, 0.71, obs.z);
+      ring.castShadow = true; ring.receiveShadow = true;
+      ring.rotation.y = i * 0.4;
+      obstacleGroup.add(ring);
+    });
+
+    const treeMat = new THREE.MeshStandardMaterial({color:0x1e5018,roughness:1});
+    const trunkMat = new THREE.MeshStandardMaterial({color:0x4a2e12});
+    const maxRad = Math.max(...leftPts.map(p => Math.hypot(p.x, p.y))) + 8;
+    for(let i=0;i<40;i++){
+      const ang = Math.random() * Math.PI * 2;
+      const tr = maxRad + Math.random() * 12;
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18,0.28,2.8,6),trunkMat);
+      trunk.position.set(Math.cos(ang)*tr,1.4,Math.sin(ang)*tr);
+      trackGroup.add(trunk);
+      const top = new THREE.Mesh(new THREE.ConeGeometry(1.4+Math.random(),2.8+Math.random()*2,6),treeMat);
+      top.position.set(Math.cos(ang)*tr,3.6+Math.random()*1.5,Math.sin(ang)*tr);
+      trackGroup.add(top);
+    }
+
+    scene.add(trackGroup);
+    scene.add(obstacleGroup);
+    trackGroup.visible = currentMap.id === 'simpletrack';
+
+    const trackLoader = new GLTFLoader();
+    trackLoader.load(TRACK_GLB, (gltf) => {
+      const glbTrack = gltf.scene;
+      const mapScale = currentMap.modelScale ?? 1;
+      glbTrack.scale.setScalar(mapScale);
+      glbTrack.rotation.y = currentMap.rotationY ?? 0;
+      glbTrack.updateMatrixWorld(true);
+      glbTrack.traverse((child) => {
+        if (child.isMesh) {
+          child.castShadow = true;
+          child.receiveShadow = true;
+        }
+      });
+      const box = new THREE.Box3().setFromObject(glbTrack);
+      const center = box.getCenter(new THREE.Vector3());
+      trackOffset.set(-center.x, -box.min.y, -center.z);
+      trackOffsetReady = true;
+      glbTrack.position.copy(trackOffset);
+      glbTrack.updateMatrixWorld(true);
+      glbTrack.name = 'TrackGLB';
+      const mapSpawn = getWorldSpawnFromMapConfig();
+      if (mapSpawn) {
+        CFG.SPAWN.X = mapSpawn.x;
+        CFG.SPAWN.Y = mapSpawn.y;
+        CFG.SPAWN.Z = mapSpawn.z;
+        CFG.SPAWN.HEADING = mapSpawn.heading;
+      } else if (currentMap.skipTrackData) {
+        CFG.SPAWN.X = 0;
+        CFG.SPAWN.Y = 0.15;
+        CFG.SPAWN.Z = 0;
+        CFG.SPAWN.HEADING = 0;
+      }
+      loadedTrackModel = glbTrack;
+      trackModelResolved = true;
+      scene.add(glbTrack);
+      trackGroup.visible = false;
+      resolveTrackDataIfReady();
+    }, undefined, (err) => {
+      trackModelResolved = true;
+      console.warn('Track GLB load failed:', err);
+      trackGroup.visible = currentMap.id === 'simpletrack';
+      resolveTrackDataIfReady();
+    });
+  }
+
+  /* ── CAR MESH FACTORY ───────────────────────────────────────── */
+  const CAR_COLORS=[
+    0x1a6fd4,0xe03030,0x22a855,0xf0a500,0xa060e8,
+    0x4eb8ff,0xff6b6b,0x3ecc80,0xffd060,0xc060ff,
+  ];
+  function makeCarMesh(color) {
+    const g = new THREE.Group();
+    const frontPivots    = [];
+    const allWheelMeshes = [];
+
+    if (loadedCarModel) {
+      const carInst = loadedCarModel.clone();
+      const carScale = currentMap.carModelScale ?? 6.5;
+      carInst.scale.set(carScale, carScale, carScale);
+      carInst.rotation.y = 0;
+      carInst.traverse((child) => {
+        if (child.isMesh) {
+          child.material = Array.isArray(child.material) ? child.material.map(m => m.clone()) : child.material.clone();
+          child.castShadow = true;
+          child.receiveShadow = true;
+        }
+      });
+      g.add(carInst);
+    } else {
+      const body = new THREE.Mesh(
+        new THREE.BoxGeometry(1.2, 0.38, 2.4),
+        new THREE.MeshStandardMaterial({color})
+      );
+      body.position.y = 0.19; body.castShadow = true;
+      g.add(body);
+    }
+
+    return { group:g, frontPivots, allWheelMeshes };
+  }
+
+  /* ── SENSOR RAY LINES ────────────────────────────────────────── */
+  function makeRayLines() {
+    return CFG.SENSOR_ANG.map(()=>{
+      const pos = new Float32Array([0,0.35,0, 0,0.35,5]);
+      const geo=new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      const l=new THREE.Line(geo,new THREE.LineBasicMaterial({color:0x3ddc84,transparent:true,opacity:0.4}));
+      l.userData.pos = pos;
+      scene.add(l);
+      return l;
+    });
+  }
+  function updateRayViz(car, lines) {
+    if (!car||!lines||!car.lastRays||!car.lastRayDistances) return;
+    CFG.SENSOR_ANG.forEach((ang,i)=>{
+      const wa=car.heading+ang;
+      const dx=Math.sin(wa), dz=Math.cos(wa);
+      const origin = getSensorOrigin(car.x, car.z, car.heading);
+      const val=car.lastRays[i];
+      const dist=car.lastRayDistances[i];
+      const y = (car.y ?? CFG.SPAWN.Y) + 0.2;
+      const pos = lines[i].userData.pos;
+      pos[0] = origin.x;          pos[1] = y; pos[2] = origin.z;
+      pos[3] = origin.x+dx*dist;  pos[4] = y; pos[5] = origin.z+dz*dist;
+      lines[i].geometry.attributes.position.needsUpdate = true;
+      lines[i].material.color.setHex(val>0.7?0xf87171:0x3ddc84);
+    });
+  }
+
+  /* ── HUD ─────────────────────────────────────────────────────── */
+  const sbarContainer=document.getElementById('sensor-bars');
+  const SLABELS=['L90','L45','FWD','R45','R90'];
+  const sbarFills=SLABELS.map(lbl=>{
+    const col=document.createElement('div'); col.className='sbar-col';
+    const bg =document.createElement('div'); bg.className='sbar-bg';
+    const fill=document.createElement('div'); fill.className='sbar-fill';
+    fill.style.cssText='height:0%;background:var(--green)';
+    bg.appendChild(fill);
+    const l=document.createElement('div'); l.className='sbar-lbl'; l.textContent=lbl;
+    col.appendChild(bg); col.appendChild(l);
+    sbarContainer.appendChild(col);
+    return fill;
+  });
+
+  function updateSensorBars(rays) {
+    rays&&rays.forEach((v,i)=>{
+      sbarFills[i].style.height=(v*100).toFixed(0)+'%';
+      sbarFills[i].style.background=v>0.75?'var(--red)':v>0.45?'var(--amber)':'var(--green)';
+    });
+  }
+
+  const nnCvs=document.getElementById('nn-canvas');
+  const nnCtx=nnCvs.getContext('2d');
+  function drawNN(nn) {
+    if(!nn) return;
+    const W=nnCvs.width, H=nnCvs.height, arch=nn.arch, L=arch.length;
+    nnCtx.clearRect(0,0,W,H);
+    const xs=W/(L+1);
+    const nodePos=arch.map((cnt,l)=>Array.from({length:cnt},(_,n)=>({x:xs*(l+1),y:H/(cnt+1)*(n+1)})));
+    let ptr=0;
+    for(let l=0;l<L-1;l++){
+      for(let o=0;o<arch[l+1];o++){
+        for(let i=0;i<=arch[l];i++){
+          const w=nn.genome[ptr++];
+          if(i===arch[l]) continue;
+          const fr=nodePos[l][i], to=nodePos[l+1][o];
+          const al=Math.min(1,Math.abs(w)*0.65);
+          nnCtx.strokeStyle=w>0?`rgba(78,184,255,${al})`:`rgba(248,113,113,${al})`;
+          nnCtx.lineWidth=Math.min(2.2,Math.abs(w)*1.1);
+          nnCtx.beginPath(); nnCtx.moveTo(fr.x,fr.y); nnCtx.lineTo(to.x,to.y); nnCtx.stroke();
+        }
+      }
+    }
+    nodePos.forEach((layer,l)=>layer.forEach(pos=>{
+      nnCtx.beginPath(); nnCtx.arc(pos.x,pos.y,5.5,0,Math.PI*2);
+      nnCtx.fillStyle=l===0?'#3ddc84':l===L-1?'#f0a500':'#4eb8ff';
+      nnCtx.fill();
+      nnCtx.strokeStyle='rgba(0,0,0,0.5)'; nnCtx.lineWidth=1; nnCtx.stroke();
+    }));
+  }
+
+  const chCvs=document.getElementById('chart-canvas');
+  const chCtx=chCvs.getContext('2d');
+  function drawChart(history) {
+    const W=chCvs.width, H=chCvs.height;
+    chCtx.clearRect(0,0,W,H);
+    if(history.length<2) return;
+    const n=Math.min(history.length,60), start=history.length-n;
+    const max=Math.max(...history.slice(start),0.01);
+    chCtx.strokeStyle='rgba(61,220,132,0.7)'; chCtx.lineWidth=1.5;
+    chCtx.beginPath();
+    for(let i=0;i<n;i++){
+      const xp=(i/(n-1))*W, yp=H-(history[start+i]/max)*H*0.88-2;
+      i===0?chCtx.moveTo(xp,yp):chCtx.lineTo(xp,yp);
+    }
+    chCtx.stroke();
+    chCtx.fillStyle='rgba(61,220,132,0.07)';
+    chCtx.lineTo(W,H); chCtx.lineTo(0,H); chCtx.closePath(); chCtx.fill();
+  }
+
+  /* ── SIMULATION STATE ────────────────────────────────────────── */
+  let cars=[], carMeshes=[], rayLines=null;
+  let generation=1, genTimer=0, allTimeBest=0, fitnessHistory=[];
+  let fastMode=false;
+  let playerControlOn=false;
+  const playerInput = { KeyW:false, KeyA:false, KeyS:false, KeyD:false };
+  let camTarget=new THREE.Vector3(), camPosTarget=new THREE.Vector3(0,22,-32);
+  let hallOfFame = null;
+  let lastImprovementGen = 1;
+
+  function getMutRate() {
+    const base = Math.max(CFG.MUT_END, CFG.MUT_START*(1-(generation-1)/CFG.MUT_DECAY));
+    const stalled = (generation - lastImprovementGen) >= CFG.STALL_GEN_THRESHOLD;
+    return Math.min(0.45, base * (stalled ? CFG.STALL_MUT_BOOST : 1));
+  }
+
+  function createPopulation(prev=null) {
+    carMeshes.forEach(m=>{
+      m.traverse(o => {
+        if (o.geometry) o.geometry.dispose();
+        if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(mt => mt.dispose());
+      });
+      scene.remove(m);
+    });
+    if(rayLines) {
+      rayLines.forEach(l=>{
+        if (l.geometry) l.geometry.dispose();
+        if (l.material) l.material.dispose();
+        scene.remove(l);
+      });
+      rayLines=null;
+    }
+    cars=[]; carMeshes=[];
+
+    const mutRate = getMutRate();
+    const forceSingleCar = shouldUseModelOnlyDriveMode();
+    const popCount = (playerControlOn || forceSingleCar) ? 1 : CFG.POP;
+    const sorted = prev && prev.length ? [...prev].sort((a,b) => b.fitness-a.fitness) : null;
+    const eliteN = sorted ? Math.max(1, Math.floor(popCount * CFG.ELITISM)) : 0;
+    const hofMutants = hallOfFame ? Math.min(CFG.HOF_MUTANTS, Math.max(0, popCount - 1)) : 0;
+
+    for(let i=0;i<popCount;i++){
+      const nn = new NeuralNet(CFG.NN_ARCH);
+      if (hallOfFame && i === 0) {
+        nn.genome.set(hallOfFame.genome);
+      } else if (hallOfFame && i <= hofMutants) {
+        nn.genome.set(mutate(hallOfFame.genome, mutRate * 0.6));
+      } else if (sorted) {
+        if (i < eliteN) {
+          nn.genome.set(sorted[i].nn.genome);
+        } else {
+          const p1 = tournament(sorted, CFG.TOURNAMENT_K);
+          const p2 = tournament(sorted, CFG.TOURNAMENT_K);
+          nn.genome.set(mutate(crossover(p1.nn.genome, p2.nn.genome), mutRate));
+        }
+      } else {
+        nn.randomise();
+      }
+      const meshObj = makeCarMesh(CAR_COLORS[i % CAR_COLORS.length]);
+      scene.add(meshObj.group); carMeshes.push(meshObj.group);
+      const car = new Car(meshObj, nn);
+      car.isPlayer = (playerControlOn || forceSingleCar) && i === 0;
+      cars.push(car);
+    }
+    rayLines = makeRayLines();
+    document.getElementById('h-mut').textContent = (playerControlOn || forceSingleCar) ? '--' : (mutRate*100).toFixed(1)+'%';
+  }
+
+  function evolve() {
+    const sorted=[...cars].sort((a,b)=>b.fitness-a.fitness);
+    const best=sorted[0]?.fitness ?? 0;
+    if(best>allTimeBest) {
+      allTimeBest=best;
+      lastImprovementGen = generation;
+    }
+    if (!hallOfFame || best > hallOfFame.fitness) {
+      hallOfFame = { fitness: best, genome: sorted[0].nn.genome.slice() };
+    }
+    fitnessHistory.push(best);
+    flashGen(generation+1, best);
+    generation++;
+    const prev=[...cars];
+    createPopulation(prev);
+    genTimer=0;
+  }
+
+  function flashGen(gen, fit) {
+    const el=document.getElementById('gen-flash');
+    el.textContent=`GEN ${gen}  ·  Best ${fit.toFixed(3)}`;
+    el.style.opacity=1;
+    setTimeout(()=>el.style.opacity=0, 1800);
+  }
+
+  function updateHUD(alive, best, avg, genBest) {
+    document.getElementById('h-gen').textContent   = generation;
+    document.getElementById('h-alive').textContent = alive ? '▶ Running' : '✗ Crashed';
+    document.getElementById('h-pop').textContent   = cars.length;
+    document.getElementById('h-time').textContent  = Math.floor(genTimer/1000)+'s';
+    document.getElementById('h-best').textContent  = allTimeBest.toFixed(3);
+    document.getElementById('h-bgen').textContent  = genBest.toFixed(3);
+    document.getElementById('h-avg').textContent   = best ? (best.speed_ms * 3.6).toFixed(0)+' km/h' : '0';
+    if(best){
+      document.getElementById('h-ckpt').textContent = best.ckptsHit;
+      document.getElementById('h-laps').textContent = best.laps;
+      document.getElementById('h-fast').textContent = best.bestLapTime === Infinity ? '--' : best.bestLapTime.toFixed(2)+'s';
+    }
+    const pct=allTimeBest>0?Math.min(100,genBest/allTimeBest*100):0;
+    document.getElementById('fit-bar').style.width=pct.toFixed(0)+'%';
+    if(best) { updateSensorBars(best.lastRays); drawNN(best.nn); }
+    drawChart(fitnessHistory);
+  }
+
+  const resetCameraToSpawn = () => {
+    const spawnY = shouldUseTerrainFollow() ? sampleGroundHeightAt(CFG.SPAWN.X, CFG.SPAWN.Z, false) : CFG.SPAWN.Y;
+    if (shouldUseModelOnlyDriveMode()) {
+      camTarget.set(CFG.SPAWN.X, spawnY + 0.7, CFG.SPAWN.Z);
+      camPosTarget.set(
+        CFG.SPAWN.X - Math.sin(CFG.SPAWN.HEADING) * 7.5,
+        spawnY + 3.2,
+        CFG.SPAWN.Z - Math.cos(CFG.SPAWN.HEADING) * 7.5
+      );
+    } else {
+      camTarget.set(CFG.SPAWN.X, spawnY + 0.5, CFG.SPAWN.Z);
+      camPosTarget.set(CFG.SPAWN.X, spawnY + 7, CFG.SPAWN.Z - 14);
+    }
+    camera.position.copy(camPosTarget);
+    camera.lookAt(camTarget.clone().add(new THREE.Vector3(0, 1.0, 0)));
+  };
+
+  function updateCamera(best) {
+    if (!best) return;
+    const followY = best.y ?? (shouldUseTerrainFollow() ? sampleGroundHeightAt(best.x, best.z, false) : CFG.SPAWN.Y);
+    if (shouldUseModelOnlyDriveMode()) {
+      const back = 7.5, up = 3.2;
+      camTarget.set(best.x, followY + 0.7, best.z);
+      camPosTarget.set(
+        best.x - Math.sin(best.heading) * back,
+        followY + up,
+        best.z - Math.cos(best.heading) * back
+      );
+      camera.position.copy(camPosTarget);
+      camera.lookAt(camTarget.clone().add(new THREE.Vector3(0, 0.9, 0)));
+      return;
+    }
+    camTarget.lerp(new THREE.Vector3(best.x, followY + 0.5, best.z), 0.08);
+    const back=14, up=7;
+    const behindX = -Math.sin(best.heading)*back;
+    const behindZ = -Math.cos(best.heading)*back;
+    const targetCamPos = camTarget.clone().add(new THREE.Vector3(behindX, up, behindZ));
+    camPosTarget.lerp(targetCamPos, 0.06);
+    camera.position.lerp(camPosTarget, 0.06);
+    camera.lookAt(camTarget.clone().add(new THREE.Vector3(0,1.0,0)));
+  }
+
+  /* ── MAIN LOOP ───────────────────────────────────────────────── */
+  let lastT=performance.now();
+  let simAccumulator = 0;
+  let simStarted = false;
+  function tick() {
+    requestAnimationFrame(tick);
+    const now=performance.now();
+    const frameDt=Math.min(0.05, Math.max(0, (now-lastT) / 1000));
+    lastT=now;
+    simAccumulator = Math.min(
+      simAccumulator + frameDt * (fastMode ? CFG.FAST_MODE_MULT : CFG.NORMAL_MODE_MULT),
+      CFG.SIM_DT * CFG.MAX_SIM_STEPS_PER_FRAME
+    );
+
+    let simSteps = 0;
+    let simAdvancedMs = 0;
+    while (simAccumulator >= CFG.SIM_DT && simSteps < CFG.MAX_SIM_STEPS_PER_FRAME) {
+      simAccumulator -= CFG.SIM_DT;
+      simSteps++;
+      simAdvancedMs += CFG.SIM_DT * 1000;
+      cars.forEach(c=>c.update(CFG.SIM_DT));
+      const alive=cars.filter(c=>c.alive).length;
+      if(!playerControlOn && !shouldUseModelOnlyDriveMode() && (alive===0 || genTimer + simAdvancedMs >= CFG.GEN_TIME)){
+        genTimer += simAdvancedMs;
+        evolve();
+        simAccumulator = 0;
+        simAdvancedMs = 0;
+        break;
+      }
+    }
+    genTimer += simAdvancedMs;
+
+    const sorted=[...cars].sort((a,b)=>b.fitness-a.fitness);
+    const bestAlive=sorted.find(c=>c.alive)||sorted[0];
+    const focusCar = (playerControlOn || shouldUseModelOnlyDriveMode()) ? (cars.find(c=>c.isPlayer) || cars[0] || bestAlive) : (bestAlive&&bestAlive.alive?bestAlive:sorted[0]);
+    const alive=cars.filter(c=>c.alive).length;
+    const genBest=cars.reduce((m,c)=>Math.max(m,c.fitness),0);
+
+    if(focusCar&&rayLines) updateRayViz(focusCar, rayLines);
+    updateCamera(focusCar);
+    updateHUD(alive, focusCar || bestAlive, 0, genBest);
+    skyMat.uniforms.uTime.value = now * 0.001;
+    renderer.render(scene, camera);
+  }
+
+  let carModelResolved = false;
+  function tryStartSimulation() {
+    if (simStarted || !carModelResolved || !trackDataReady) return;
+    simStarted = true;
+    document.getElementById('map-lobby').classList.remove('visible');
+    document.getElementById('h-alive').textContent = '▶ Running';
+    resetCameraToSpawn();
+    createPopulation(null);
+    tick();
+  }
+
+  const beginCurrentMap = () => {
+    TRACK_GLB = currentMap.trackGlb;
+    CORROSION_CSV = currentMap.corrosionCsv;
+    playerControlOn = shouldUseModelOnlyDriveMode(currentMap);
+    playerInput.KeyW = false;
+    playerInput.KeyA = false;
+    playerInput.KeyS = false;
+    playerInput.KeyD = false;
+    astarAssistOn = !currentMap.skipTrackData;
+    astarVizOn = astarAssistOn;
+    document.getElementById('btn-astar').textContent = `△ A* Assist: ${astarAssistOn ? 'ON' : 'OFF'}`;
+    document.getElementById('btn-player').textContent = `🎮 Player: ${playerControlOn ? 'ON' : 'OFF'}`;
+    document.getElementById('btn-corrosion').textContent = isSurfaceTrackMode(currentMap) ? `☣ Track Viz: ${corrosionVizOn ? 'ON' : 'OFF'}` : `☣ Corrosion: ${corrosionVizOn ? 'ON' : 'OFF'}`;
+    document.getElementById('btn-map').textContent = `🗺 ${currentMap.label}`;
+    document.getElementById('h-alive').textContent = 'Loading map...';
+    buildTrack();
+    loadCorrosionCSV();
+  };
+
+  /* ── PUBLIC API ─────────────────────────────────────────────── */
+  window.SIM = {
+    openMapLobby() {
+      document.getElementById('map-lobby').classList.add('visible');
+    },
+    toggleSpeed() {
+      fastMode=!fastMode;
+      document.getElementById('btn-speed').textContent=`⚡ Fast Mode: ${fastMode?`x${CFG.FAST_MODE_MULT}`:`OFF (base x${CFG.NORMAL_MODE_MULT})`}`;
+    },
+    togglePlayerControl() {
+      playerControlOn = !playerControlOn;
+      playerInput.KeyW = false;
+      playerInput.KeyA = false;
+      playerInput.KeyS = false;
+      playerInput.KeyD = false;
+      generation = 1;
+      allTimeBest = 0;
+      fitnessHistory = [];
+      genTimer = 0;
+      hallOfFame = null;
+      lastImprovementGen = 1;
+      simAccumulator = 0;
+      document.getElementById('btn-player').textContent = `🎮 Player: ${playerControlOn ? 'ON' : 'OFF'}`;
+      createPopulation(null);
+    },
+    toggleCorrosionViz() {
+      corrosionVizOn = !corrosionVizOn;
+      const label = isSurfaceTrackMode() ? `☣ Track Viz: ${corrosionVizOn ? 'ON' : 'OFF'}` : `☣ Corrosion: ${corrosionVizOn ? 'ON' : 'OFF'}`;
+      document.getElementById('btn-corrosion').textContent = label;
+      if (corrosionViz) {
+        corrosionViz.visible = corrosionVizOn;
+      } else if ((isSurfaceTrackMode() ? trackMaskReady : corrosionPointsRaw.length && trackOffsetReady)) {
+        buildCorrosionViz();
+      }
+    },
+    toggleAStarViz() {
+      astarAssistOn = !astarAssistOn;
+      astarVizOn = astarAssistOn;
+      document.getElementById('btn-astar').textContent = `△ A* Assist: ${astarAssistOn ? 'ON' : 'OFF'}`;
+      if (astarViz) {
+        astarViz.visible = astarVizOn;
+      } else if (trackMaskReady) {
+        buildAStarLine();
+      }
+    },
+    restart() {
+      generation=1; allTimeBest=0; fitnessHistory=[]; genTimer=0;
+      hallOfFame = null;
+      lastImprovementGen = 1;
+      simAccumulator = 0;
+      playerInput.KeyW = false;
+      playerInput.KeyA = false;
+      playerInput.KeyS = false;
+      playerInput.KeyD = false;
+      createPopulation(null);
+    }
+  };
+  window.addEventListener('keydown',e=>{
+    if (e.code in playerInput) {
+      playerInput[e.code] = true;
+      if (playerControlOn) e.preventDefault();
+    }
+    if(e.key==='f'||e.key==='F') window.SIM.toggleSpeed();
+    if(e.key==='r'||e.key==='R') window.SIM.restart();
+  });
+  window.addEventListener('keyup',e=>{
+    if (e.code in playerInput) {
+      playerInput[e.code] = false;
+      if (playerControlOn) e.preventDefault();
+    }
+  });
+  window.addEventListener('resize',()=>{
+    camera.aspect=innerWidth/innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(innerWidth,innerHeight);
+  });
+
+  /* ── START ───────────────────────────────────────────────────── */
+  let loadedCarModel = null;
+  const loader = new GLTFLoader();
+  document.querySelectorAll('#map-lobby .map-option').forEach(el => {
+    el.addEventListener('click', () => {
+      const mapId = el.dataset.mapId;
+      if (!MAPS[mapId]) return;
+      const url = new URL(window.location.href);
+      url.searchParams.set('map', mapId);
+      window.location.href = url.toString();
+    });
+  });
+  if (hasSelectedMap) {
+    beginCurrentMap();
+    document.getElementById('h-alive').textContent = 'Loading GLTF...';
+    loader.load('models/car.glb', (gltf) => {
+      loadedCarModel = gltf.scene;
+      carModelResolved = true;
+      tryStartSimulation();
+    }, undefined, (err) => {
+      console.error("Failed to load car model:", err);
+      carModelResolved = true;
+      tryStartSimulation();
+    });
+  } else {
+    document.getElementById('map-lobby').classList.add('visible');
+    document.getElementById('h-alive').textContent = 'Select Map';
+  }
+  </script>
+  </body>
+  </html>

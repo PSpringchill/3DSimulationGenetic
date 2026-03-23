@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Asset Generator — simpletrack.glb & car.glb</title>
+<style>
+  body { background:#0d0d0d; color:#e0e0e0; font-family:monospace; padding:40px; }
+  h1 { color:#3ddc84; margin-bottom:8px; }
+  p  { color:#888; margin-bottom:24px; }
+  button { background:#3ddc84; color:#000; border:none; padding:12px 28px; font-size:14px;
+           border-radius:6px; cursor:pointer; margin:8px; font-weight:600; }
+  button:hover { background:#28c470; }
+  #log { margin-top:24px; background:#111; border:1px solid #2a2a2a; border-radius:8px;
+         padding:16px; font-size:12px; line-height:1.8; color:#aaa; }
+  .ok  { color:#3ddc84; }
+  .err { color:#f87171; }
+</style>
+</head>
+<body>
+<h1>🏗 Asset Generator</h1>
+<p>Generates <code>simpletrack.glb</code> and <code>car.glb</code> from procedural Three.js geometry and downloads them.</p>
+<button onclick="generateTrack()">⬇ Download simpletrack.glb</button>
+<button onclick="generateCar()">⬇ Download car.glb</button>
+<button onclick="generateAll()">⬇ Download Both</button>
+<div id="log">Ready. Click a button above to generate assets...</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.162.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.162.0/examples/js/exporters/GLTFExporter.js"></script>
+<script>
+const log = msg => {
+  document.getElementById('log').innerHTML += `<div>${msg}</div>`;
+};
+const ok  = msg => log(`<span class="ok">✓ ${msg}</span>`);
+const err = msg => log(`<span class="err">✗ ${msg}</span>`);
+
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename; a.click();
+  URL.revokeObjectURL(url);
+}
+
+function exportGLTF(scene, filename, cb) {
+  const exporter = new THREE.GLTFExporter();
+  exporter.parse(scene, gltf => {
+    const blob = new Blob([gltf], { type: 'model/gltf-binary' });
+    downloadBlob(blob, filename);
+    ok(`${filename} downloaded (${(blob.size/1024).toFixed(1)} KB)`);
+    if (cb) cb();
+  }, err2 => { err('GLTFExporter error: ' + err2); }, { binary: true });
+}
+
+/* ── TRACK ── */
+function generateTrack() {
+  log('Building simpletrack scene...');
+  const scene = new THREE.Scene();
+
+  // Ground plane (asphalt)
+  const groundGeo = new THREE.PlaneGeometry(80, 60);
+  groundGeo.rotateX(-Math.PI / 2);
+  const groundMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.9 });
+  scene.add(new THREE.Mesh(groundGeo, groundMat));
+
+  // Track surface — oval ring built from a TorusGeometry projected flat
+  const trackGroup = new THREE.Group();
+
+  // Build oval track as a flat extruded ring
+  // Outer ellipse dims: 32×22, inner: 20×12  → track width ~6 units
+  function ovalRing(outerRx, outerRz, innerRx, innerRz, segs = 64) {
+    const shape = new THREE.Shape();
+    // Outer ellipse
+    shape.moveTo(outerRx, 0);
+    for (let i = 1; i <= segs; i++) {
+      const t = (i / segs) * Math.PI * 2;
+      shape.lineTo(Math.cos(t) * outerRx, Math.sin(t) * outerRz);
+    }
+    // Hole (inner ellipse)
+    const hole = new THREE.Path();
+    hole.moveTo(innerRx, 0);
+    for (let i = 1; i <= segs; i++) {
+      const t = (i / segs) * Math.PI * 2;
+      hole.lineTo(Math.cos(t) * innerRx, Math.sin(t) * innerRz);
+    }
+    shape.holes.push(hole);
+
+    const geo = new THREE.ShapeGeometry(shape, segs);
+    return geo;
+  }
+
+  const trackGeo = ovalRing(30, 22, 22, 14);
+  const trackMat = new THREE.MeshStandardMaterial({ color: 0x3a3a3a, roughness: 0.85 });
+  const trackMesh = new THREE.Mesh(trackGeo, trackMat);
+  trackMesh.rotation.x = -Math.PI / 2;
+  trackMesh.position.y = 0.02; // slightly above ground
+  trackMesh.name = 'track_surface';
+  trackGroup.add(trackMesh);
+
+  // Centre line dashes (white)
+  const midRx = 26, midRz = 18;
+  const dashMat = new THREE.MeshStandardMaterial({ color: 0xffffff });
+  const nDashes = 28;
+  for (let i = 0; i < nDashes; i++) {
+    const t = (i / nDashes) * Math.PI * 2;
+    const t2 = ((i + 0.35) / nDashes) * Math.PI * 2;
+    const dashGeo = new THREE.PlaneGeometry(0.25, 2.2);
+    dashGeo.rotateX(-Math.PI / 2);
+    const dash = new THREE.Mesh(dashGeo, dashMat);
+    dash.position.set(
+      Math.cos((t + t2) / 2) * midRx,
+      0.04,
+      Math.sin((t + t2) / 2) * midRz
+    );
+    dash.rotation.y = -Math.atan2(
+      Math.sin((t + t2) / 2) * midRz,
+      Math.cos((t + t2) / 2) * midRx
+    ) + Math.PI / 2;
+    dash.name = 'centre_line_' + i;
+    trackGroup.add(dash);
+  }
+
+  // Kerbs / rumble strips (red/white alternating)
+  const kMats = [
+    new THREE.MeshStandardMaterial({ color: 0xdd2222 }),
+    new THREE.MeshStandardMaterial({ color: 0xffffff }),
+  ];
+  const nKerbs = 48;
+  for (let side = 0; side < 2; side++) {
+    const kr = side === 0 ? 21.5 : 30.5; // inner/outer edge
+    const kz = side === 0 ? 13.5 : 22.5;
+    for (let i = 0; i < nKerbs; i++) {
+      const t = (i / nKerbs) * Math.PI * 2;
+      const geo = new THREE.BoxGeometry(1.0, 0.08, 0.5);
+      const k = new THREE.Mesh(geo, kMats[i % 2]);
+      k.position.set(Math.cos(t) * kr, 0.03, Math.sin(t) * kz);
+      k.rotation.y = -t + Math.PI / 2;
+      k.name = `kerb_${side}_${i}`;
+      trackGroup.add(k);
+    }
+  }
+
+  // Walls (simple boxes around outer track)
+  const wallMat = new THREE.MeshStandardMaterial({ color: 0x888888, roughness: 0.7 });
+  const nWalls = 40;
+  for (let i = 0; i < nWalls; i++) {
+    const t = (i / nWalls) * Math.PI * 2;
+    const wGeo = new THREE.BoxGeometry(2.8, 1.2, 0.4);
+    const wall = new THREE.Mesh(wGeo, wallMat);
+    wall.position.set(Math.cos(t) * 32.5, 0.6, Math.sin(t) * 24.0);
+    wall.rotation.y = -t + Math.PI / 2;
+    wall.name = 'wall_' + i;
+    trackGroup.add(wall);
+  }
+
+  // Start/finish line
+  const sfGeo = new THREE.PlaneGeometry(9, 0.6);
+  sfGeo.rotateX(-Math.PI / 2);
+  const sfMat = new THREE.MeshStandardMaterial({ color: 0xffff00 });
+  const sf = new THREE.Mesh(sfGeo, sfMat);
+  sf.position.set(26, 0.05, 0);
+  sf.name = 'start_finish';
+  trackGroup.add(sf);
+
+  trackGroup.name = 'SimpleTrack';
+  scene.add(trackGroup);
+
+  exportGLTF(scene, 'simpletrack.glb');
+}
+
+/* ── CAR ── */
+function generateCar() {
+  log('Building car scene...');
+  const scene = new THREE.Scene();
+  const carGroup = new THREE.Group();
+  carGroup.name = 'Car';
+
+  // Body
+  const bodyGeo = new THREE.BoxGeometry(2.0, 0.55, 4.2);
+  bodyGeo.translate(0, 0.55, 0);
+  const bodyMat = new THREE.MeshStandardMaterial({ color: 0x1a6fd4, roughness: 0.25, metalness: 0.7 });
+  const body = new THREE.Mesh(bodyGeo, bodyMat);
+  body.name = 'body';
+  carGroup.add(body);
+
+  // Cabin
+  const cabinGeo = new THREE.BoxGeometry(1.6, 0.42, 2.2);
+  cabinGeo.translate(0, 1.07, 0.1);
+  const cabinMat = new THREE.MeshStandardMaterial({ color: 0x0f4da0, roughness: 0.2, metalness: 0.8 });
+  const cabin = new THREE.Mesh(cabinGeo, cabinMat);
+  cabin.name = 'cabin';
+  carGroup.add(cabin);
+
+  // Windshield (glass-like)
+  const windGeo = new THREE.PlaneGeometry(1.5, 0.4);
+  windGeo.rotateX(-0.3);
+  const windMat = new THREE.MeshStandardMaterial({ color: 0x88aaff, transparent: true, opacity: 0.55, roughness: 0.05 });
+  const wind = new THREE.Mesh(windGeo, windMat);
+  wind.position.set(0, 1.05, 1.08);
+  wind.name = 'windshield';
+  carGroup.add(wind);
+
+  // Wheels
+  const wheelGeo = new THREE.CylinderGeometry(0.36, 0.36, 0.28, 14);
+  wheelGeo.rotateZ(Math.PI / 2);
+  const wheelMat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.9 });
+  const rimMat   = new THREE.MeshStandardMaterial({ color: 0xaaaaaa, roughness: 0.3, metalness: 0.9 });
+
+  const wheelPosns = [
+    [ 1.1, 0.36,  1.4],  // FR
+    [-1.1, 0.36,  1.4],  // FL
+    [ 1.1, 0.36, -1.4],  // RR
+    [-1.1, 0.36, -1.4],  // RL
+  ];
+  wheelPosns.forEach(([x,y,z], i) => {
+    const w = new THREE.Mesh(wheelGeo, wheelMat);
+    w.position.set(x, y, z);
+    w.name = `wheel_${['FR','FL','RR','RL'][i]}`;
+    carGroup.add(w);
+    // Rim
+    const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.3, 8), rimMat);
+    rim.rotation.z = Math.PI / 2;
+    rim.position.set(x, y, z);
+    rim.name = `rim_${i}`;
+    carGroup.add(rim);
+  });
+
+  // Spoiler
+  const spoilerGeo = new THREE.BoxGeometry(1.9, 0.06, 0.55);
+  const spoilMat = new THREE.MeshStandardMaterial({ color: 0x0a2060, roughness: 0.4, metalness: 0.6 });
+  const spoiler = new THREE.Mesh(spoilerGeo, spoilMat);
+  spoiler.position.set(0, 1.05, -2.15);
+  spoiler.name = 'spoiler';
+  carGroup.add(spoiler);
+
+  // Headlights
+  const hlGeo = new THREE.SphereGeometry(0.12, 8, 6);
+  const hlMat = new THREE.MeshStandardMaterial({ color: 0xffffaa, emissive: 0xffffaa, emissiveIntensity: 1.5 });
+  [-0.6, 0.6].forEach((x, i) => {
+    const hl = new THREE.Mesh(hlGeo, hlMat);
+    hl.position.set(x, 0.62, 2.12);
+    hl.name = `headlight_${i}`;
+    carGroup.add(hl);
+  });
+
+  // Tail lights
+  const tlMat = new THREE.MeshStandardMaterial({ color: 0xff1111, emissive: 0xff2200, emissiveIntensity: 1.2 });
+  [-0.6, 0.6].forEach((x, i) => {
+    const tl = new THREE.Mesh(hlGeo, tlMat);
+    tl.position.set(x, 0.62, -2.12);
+    tl.name = `taillight_${i}`;
+    carGroup.add(tl);
+  });
+
+  scene.add(carGroup);
+  exportGLTF(scene, 'car.glb');
+}
+
+function generateAll() {
+  generateTrack();
+  setTimeout(generateCar, 600);
+}
+</script>
+</body>
+</html>

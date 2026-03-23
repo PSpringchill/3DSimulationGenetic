@@ -1,0 +1,906 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GA Car Simulation — Implementation Checklist</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg:       #0d0f0e;
+  --surface:  #141816;
+  --surface2: #1b1f1d;
+  --border:   #2a2f2c;
+  --border2:  #343b37;
+  --green:    #3ddc84;
+  --green2:   #28a85f;
+  --amber:    #f0a500;
+  --blue:     #4eb8ff;
+  --purple:   #a78bfa;
+  --red:      #f87171;
+  --text:     #e8ede9;
+  --muted:    #7a8a7d;
+  --muted2:   #4a574d;
+  --tag-h:    14px;
+  --mono: 'IBM Plex Mono', monospace;
+  --sans: 'IBM Plex Sans', sans-serif;
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.6;
+  min-height: 100vh;
+  padding: 0;
+}
+
+/* ── HEADER ── */
+.header {
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  padding: 28px 40px 24px;
+  position: sticky;
+  top: 0;
+  z-index: 100;
+}
+
+.header-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+  flex-wrap: wrap;
+}
+
+.project-tag {
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--green);
+  background: rgba(61,220,132,0.1);
+  border: 1px solid rgba(61,220,132,0.25);
+  padding: 3px 10px;
+  border-radius: 3px;
+  display: inline-block;
+  margin-bottom: 10px;
+}
+
+.header h1 {
+  font-family: var(--mono);
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--text);
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.header-sub {
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: 6px;
+  font-weight: 300;
+}
+
+.progress-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  min-width: 200px;
+}
+
+.progress-fraction {
+  font-family: var(--mono);
+  font-size: 28px;
+  font-weight: 600;
+  color: var(--green);
+  line-height: 1;
+}
+
+.progress-label {
+  font-size: 11px;
+  color: var(--muted);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.progress-bar-wrap {
+  width: 200px;
+  height: 4px;
+  background: var(--border2);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.progress-bar {
+  height: 100%;
+  background: var(--green);
+  border-radius: 2px;
+  transition: width 0.4s ease;
+  width: 0%;
+}
+
+.phase-bar {
+  display: flex;
+  gap: 6px;
+  margin-top: 14px;
+  flex-wrap: wrap;
+}
+
+.phase-pill {
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 500;
+  padding: 3px 10px;
+  border-radius: 20px;
+  border: 1px solid var(--border2);
+  color: var(--muted);
+  cursor: pointer;
+  transition: all 0.15s;
+  user-select: none;
+  white-space: nowrap;
+}
+.phase-pill:hover { border-color: var(--border2); color: var(--text); }
+.phase-pill.active { color: var(--bg); font-weight: 600; }
+
+.phase-pill[data-phase="0"].active  { background: var(--green);  border-color: var(--green);  }
+.phase-pill[data-phase="1"].active  { background: var(--blue);   border-color: var(--blue);   }
+.phase-pill[data-phase="2"].active  { background: var(--amber);  border-color: var(--amber);  }
+.phase-pill[data-phase="3"].active  { background: var(--purple); border-color: var(--purple); }
+.phase-pill[data-phase="4"].active  { background: var(--red);    border-color: var(--red);    }
+.phase-pill[data-phase="5"].active  { background: var(--muted);  border-color: var(--muted);  }
+
+/* ── LAYOUT ── */
+.layout {
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  min-height: calc(100vh - 130px);
+}
+
+/* ── SIDEBAR ── */
+.sidebar {
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  padding: 24px 0;
+  position: sticky;
+  top: 130px;
+  height: calc(100vh - 130px);
+  overflow-y: auto;
+}
+
+.sidebar-section { margin-bottom: 4px; }
+
+.sidebar-phase-header {
+  font-family: var(--mono);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted2);
+  padding: 12px 20px 4px;
+}
+
+.sidebar-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 20px;
+  font-size: 12px;
+  color: var(--muted);
+  text-decoration: none;
+  cursor: pointer;
+  transition: all 0.12s;
+  border-left: 2px solid transparent;
+}
+.sidebar-link:hover { color: var(--text); background: rgba(255,255,255,0.03); }
+.sidebar-link.active { color: var(--text); border-left-color: var(--green); background: rgba(61,220,132,0.05); }
+
+.sidebar-dot {
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  background: var(--border2);
+  flex-shrink: 0;
+  transition: background 0.2s;
+}
+.sidebar-link.done .sidebar-dot { background: var(--green); }
+.sidebar-link.partial .sidebar-dot { background: var(--amber); }
+
+.sidebar-count {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted2);
+}
+
+/* ── MAIN CONTENT ── */
+.main { padding: 32px 40px 80px; }
+
+/* ── PHASE SECTION ── */
+.phase-section {
+  margin-bottom: 48px;
+}
+
+.phase-header {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 24px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.phase-number {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--bg);
+  width: 28px; height: 28px;
+  border-radius: 6px;
+  display: flex; align-items: center; justify-content: center;
+  flex-shrink: 0;
+}
+
+.phase-title {
+  font-family: var(--mono);
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.phase-subtitle {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 2px;
+  font-weight: 300;
+}
+
+.phase-stats {
+  margin-left: auto;
+  text-align: right;
+}
+
+.phase-stat-num {
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.phase-stat-lbl {
+  font-size: 10px;
+  color: var(--muted);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* ── SUB-SECTION ── */
+.sub-section {
+  margin-bottom: 28px;
+}
+
+.sub-title {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sub-title::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+/* ── TASK ITEM ── */
+.task-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 11px 14px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  margin-bottom: 4px;
+  cursor: pointer;
+  transition: all 0.15s;
+  user-select: none;
+}
+.task-item:hover { background: var(--surface2); border-color: var(--border); }
+.task-item.checked { background: rgba(61,220,132,0.04); }
+.task-item.checked:hover { background: rgba(61,220,132,0.07); border-color: rgba(61,220,132,0.15); }
+
+.task-checkbox {
+  width: 16px; height: 16px;
+  border: 1.5px solid var(--border2);
+  border-radius: 3px;
+  flex-shrink: 0;
+  margin-top: 1px;
+  display: flex; align-items: center; justify-content: center;
+  transition: all 0.15s;
+}
+.task-item.checked .task-checkbox {
+  background: var(--green);
+  border-color: var(--green);
+}
+
+.check-svg { display: none; }
+.task-item.checked .check-svg { display: block; }
+
+.task-body { flex: 1; min-width: 0; }
+
+.task-text {
+  font-size: 13px;
+  color: var(--text);
+  line-height: 1.5;
+  transition: color 0.15s;
+}
+.task-item.checked .task-text {
+  color: var(--muted);
+  text-decoration: line-through;
+  text-decoration-color: var(--muted2);
+}
+
+.task-detail {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 2px;
+  font-weight: 300;
+  line-height: 1.5;
+}
+.task-item.checked .task-detail { color: var(--muted2); }
+
+.task-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.tag {
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 500;
+  padding: 1px 7px;
+  border-radius: 3px;
+  letter-spacing: 0.04em;
+}
+.tag-code   { color: var(--blue);   background: rgba(78,184,255,0.1);  border: 1px solid rgba(78,184,255,0.2);  }
+.tag-math   { color: var(--purple); background: rgba(167,139,250,0.1); border: 1px solid rgba(167,139,250,0.2); }
+.tag-visual { color: var(--amber);  background: rgba(240,165,0,0.1);   border: 1px solid rgba(240,165,0,0.2);   }
+.tag-test   { color: var(--red);    background: rgba(248,113,113,0.1); border: 1px solid rgba(248,113,113,0.2); }
+.tag-perf   { color: var(--green);  background: rgba(61,220,132,0.1);  border: 1px solid rgba(61,220,132,0.2);  }
+
+.task-priority {
+  font-family: var(--mono);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: 3px;
+  flex-shrink: 0;
+  margin-top: 1px;
+  align-self: flex-start;
+}
+.prio-critical { color: #f87171; background: rgba(248,113,113,0.1); border: 1px solid rgba(248,113,113,0.2); }
+.prio-high     { color: var(--amber); background: rgba(240,165,0,0.1); border: 1px solid rgba(240,165,0,0.2); }
+.prio-med      { color: var(--muted); background: rgba(122,138,125,0.1); border: 1px solid rgba(122,138,125,0.2); }
+
+/* ── CODE SNIPPET ── */
+.code-block {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 10px 14px;
+  margin-top: 8px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: #9fba9f;
+  line-height: 1.7;
+  overflow-x: auto;
+}
+.code-keyword { color: var(--blue); }
+.code-string  { color: var(--amber); }
+.code-comment { color: var(--muted2); font-style: italic; }
+.code-fn      { color: var(--purple); }
+
+/* ── DEPENDENCY NOTE ── */
+.dep-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  background: rgba(240,165,0,0.06);
+  border: 1px solid rgba(240,165,0,0.15);
+  border-radius: 6px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  font-size: 12px;
+  color: var(--amber);
+  line-height: 1.5;
+}
+.dep-note-icon {
+  width: 14px; height: 14px;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+/* ── SUMMARY FOOTER ── */
+.summary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 10px;
+  margin-top: 40px;
+  padding-top: 32px;
+  border-top: 1px solid var(--border);
+}
+
+.summary-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 14px 16px;
+}
+
+.summary-label {
+  font-size: 11px;
+  color: var(--muted);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  margin-bottom: 6px;
+}
+
+.summary-value {
+  font-family: var(--mono);
+  font-size: 22px;
+  font-weight: 600;
+}
+
+/* ── RESET BTN ── */
+.reset-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  border: 1px solid var(--border2);
+  border-radius: 5px;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 5px 12px;
+  cursor: pointer;
+  transition: all 0.15s;
+  margin-top: 16px;
+}
+.reset-btn:hover { border-color: var(--red); color: var(--red); }
+
+/* ── RESPONSIVE ── */
+@media (max-width: 700px) {
+  .layout { grid-template-columns: 1fr; }
+  .sidebar { display: none; }
+  .main { padding: 20px 18px 60px; }
+  .header { padding: 18px 18px 16px; }
+  .progress-panel { display: none; }
+}
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div class="header-top">
+    <div>
+      <div class="project-tag">Implementation Guide</div>
+      <h1>GA Car Simulation<br>+ A* + Kalman Filter</h1>
+      <div class="header-sub">Full-stack 3D pathfinding &amp; obstacle avoidance · Web / Babylon.js</div>
+    </div>
+    <div class="progress-panel">
+      <div class="progress-fraction"><span id="done-count">0</span>/<span id="total-count">0</span></div>
+      <div class="progress-label">Tasks completed</div>
+      <div class="progress-bar-wrap"><div class="progress-bar" id="prog-bar"></div></div>
+    </div>
+  </div>
+  <div class="phase-bar">
+    <div class="phase-pill active" data-phase="all" onclick="filterPhase('all')">All phases</div>
+    <div class="phase-pill" data-phase="0" onclick="filterPhase('0')">Phase 0 · Setup</div>
+    <div class="phase-pill" data-phase="1" onclick="filterPhase('1')">Phase 1 · Core Sim</div>
+    <div class="phase-pill" data-phase="2" onclick="filterPhase('2')">Phase 2 · A*</div>
+    <div class="phase-pill" data-phase="3" onclick="filterPhase('3')">Phase 3 · Kalman</div>
+    <div class="phase-pill" data-phase="4" onclick="filterPhase('4')">Phase 4 · Visuals</div>
+    <div class="phase-pill" data-phase="5" onclick="filterPhase('5')">Phase 5 · Polish</div>
+  </div>
+</div>
+
+<div class="layout">
+<nav class="sidebar" id="sidebar"></nav>
+<main class="main" id="main-content"></main>
+</div>
+
+<script>
+const PHASES = [
+  {
+    id: 'phase-0',
+    phase: '0',
+    color: '#3ddc84',
+    title: 'Project setup & tech stack',
+    subtitle: 'Scaffold the project, install dependencies, verify WebGPU',
+    sections: [
+      {
+        title: 'Environment & tooling',
+        tasks: [
+          { id:'p0_01', text:'Initialise project with Vite + TypeScript', detail:'npm create vite@latest sim3d -- --template vanilla-ts. Use TS for matrix math type safety.', tags:['code'], prio:'critical' },
+          { id:'p0_02', text:'Install Babylon.js with WebGPU engine', detail:'npm install @babylonjs/core @babylonjs/loaders. Enables Havok physics, SSR post-processing, PBR materials.', tags:['code','perf'], prio:'critical' },
+          { id:'p0_03', text:'Install Rapier.js (WASM physics)', detail:'npm install @dimforge/rapier3d-compat. Near-native speed collision detection compiled to WASM.', tags:['code','perf'], prio:'high' },
+          { id:'p0_04', text:'Install kalmanjs or write custom KF2D', detail:'npm install kalmanjs for 1D baseline; write a custom 4-state (x,y,vx,vy) matrix KF for full 2D prediction.', tags:['code','math'], prio:'critical' },
+          { id:'p0_05', text:'Configure Web Worker with Comlink', detail:'npm install comlink. GA runs in a worker thread; Comlink handles typed message passing without boilerplate.', tags:['code','perf'] },
+          { id:'p0_06', text:'Set COOP/COEP headers for SharedArrayBuffer', detail:'Required for SharedArrayBuffer in the GA worker. Add to vite.config.ts: server.headers with Cross-Origin-Opener-Policy: same-origin and Cross-Origin-Embedder-Policy: require-corp.', tags:['code'], prio:'high' },
+        ]
+      },
+      {
+        title: 'WebGPU verification',
+        tasks: [
+          { id:'p0_07', text:'Detect WebGPU support and fall back to WebGL2', detail:'Use BabylonJS engine.IsWebGPUSupported(). Show a capability badge in HUD. Most 2026 desktop browsers support WebGPU; mobile is still patchy.', tags:['code','test'] },
+          { id:'p0_08', text:'Benchmark scene at 60fps with 100 active cars', detail:'Use BabylonJS SceneInstrumentation to track draw calls and GPU frame time. Target < 8ms GPU time per frame.', tags:['perf','test'], prio:'high' },
+          { id:'p0_09', text:'Profile WASM load time for Rapier', detail:'WASM init is async. Measure and show a loading screen. Typical cold load is 80–200ms.', tags:['perf'] },
+        ]
+      }
+    ]
+  },
+  {
+    id: 'phase-1',
+    phase: '1',
+    color: '#4eb8ff',
+    title: 'Core GA simulation',
+    subtitle: 'Neural network, sensor system, genetic algorithm loop',
+    sections: [
+      {
+        title: 'Neural network',
+        tasks: [
+          { id:'p1_01', text:'Implement feedforward NN with bias neurons', detail:'Architecture: 10 inputs → 6 hidden → 4 hidden → 2 outputs. Add bias node per hidden + output layer. Store all weights+biases in a flat Float32Array genome.', tags:['code','math'], prio:'critical' },
+          { id:'p1_02', text:'Activation functions: Tanh hidden, Sigmoid/Tanh output', detail:'Engine output: Sigmoid(0→1, throttle only). Steering output: Tanh(−1→+1). Using Sigmoid on engine prevents reverse driving.', tags:['code','math'], prio:'critical' },
+          { id:'p1_03', text:'Expand input layer to 10 (5 wall + 5 Kalman)', detail:'Slots 0–4: normalised wall distances. Slots 5–9: Kalman-predicted obstacle distances weighted by confidence. See Phase 3.', tags:['code','math'], prio:'critical' },
+          { id:'p1_04', text:'Forward-pass only (no backprop needed)', detail:'GA replaces gradient descent. Only implement the forward pass. Verify output range matches clamping expectations with unit tests.', tags:['code','test'] },
+        ]
+      },
+      {
+        title: 'Sensor system',
+        tasks: [
+          { id:'p1_05', text:'Implement 7 wall raycasts at ±90°/±45°/±22.5°/0°', detail:'5 was the original spec; add ±90° lateral sensors to catch wall clips at sharp corners. All fire in FixedUpdate / requestAnimationFrame.', tags:['code'], prio:'critical' },
+          { id:'p1_06', text:'Normalise raycast distances: input = 1 − (d / maxRange)', detail:'If ray hits nothing (no wall in range), input = 0. If wall is at distance 0, input = 1 (Danger). Do NOT use 1.0 when no hit — that signals max danger falsely.', tags:['code','math'], prio:'critical' },
+          { id:'p1_07', text:'Add SphereCast for moving obstacles (radius 18px)', detail:'SphereCast replaces Raycast for obstacle detection — "thick ray" hits small targets more reliably. Babylon.js: scene.createPickingRayWithSphereCast.', tags:['code'], prio:'high' },
+          { id:'p1_08', text:'Add steering dead zone: |output| < 0.05 → 0', detail:'Raw Tanh near zero causes micro-oscillations in steering. Dead zone produces significantly smoother path tracking.', tags:['code'] },
+        ]
+      },
+      {
+        title: 'Genetic algorithm',
+        tasks: [
+          { id:'p1_09', text:'Fitness = unique checkpoints / total + α × distance bonus', detail:'Critical: count UNIQUE checkpoints to prevent reverse-farming. α = 0.15 suggested. Place invisible checkpoint triggers along track centre line.', tags:['code','math'], prio:'critical' },
+          { id:'p1_10', text:'Elitism: copy top 10% unchanged to next generation', detail:'Without elitism, your best car from generation N can be worse than N−1 after crossover + mutation. Always preserve elites verbatim.', tags:['code'], prio:'critical' },
+          { id:'p1_11', text:'Mutation rate decay: 5% generation 0 → 0.5% generation 50+', detail:'Prevents premature convergence early; enables fine-tuning late. Formula: rate = max(0.005, 0.05 * (1 - gen / 50)).', tags:['code','math'], prio:'high' },
+          { id:'p1_12', text:'Population diversity metric with random immigrant injection', detail:'Track average Euclidean distance between genomes every 10 generations. If diversity < threshold, inject 20% random immigrants. Prevents all cars converging to identical behaviour.', tags:['code','math'] },
+          { id:'p1_13', text:'Run GA in Web Worker (Comlink)', detail:'Selection + crossover + mutation block the main thread for ~80ms with pop=100. Move to worker. Pass genomes as SharedArrayBuffer for zero-copy transfer.', tags:['code','perf'], prio:'high' },
+          { id:'p1_14', text:'Cap sensor raycast rate at every 2nd frame', detail:'100 cars × 7 raycasts = 700 ray tests per frame at 60fps. Update sensors every 2nd frame (30fps effective) — imperceptible quality loss, ~40% CPU saving.', tags:['perf'], prio:'high' },
+        ]
+      }
+    ]
+  },
+  {
+    id: 'phase-2',
+    phase: '2',
+    color: '#f0a500',
+    title: 'A* pathfinding integration',
+    subtitle: 'Grid-based planning, wall-proximity weighting, GA seeding',
+    sections: [
+      {
+        title: 'A* implementation',
+        tasks: [
+          { id:'p2_01', text:'Build 2D grid representation of track', detail:'Rasterise the 3D track into a top-down grid (cell = ~0.5 car width). Mark cells as: open, wall, near-wall (penalty). Update grid when dynamic obstacles are stationary.', tags:['code'], prio:'critical' },
+          { id:'p2_02', text:'A* with Euclidean heuristic (not Manhattan)', detail:'Euclidean heuristic produces smoother diagonal paths and fewer unnecessary turns. Manhattan forces zig-zag on open terrain.', tags:['code','math'], prio:'critical' },
+          { id:'p2_03', text:'Wall proximity cost weighting', detail:'Cells within 1 tile of a wall get edge cost ×2.5. This steers A* away from tight wall hugging — the physics car clips these corners even when the grid path looks valid.', tags:['code','math'], prio:'high' },
+          { id:'p2_04', text:'Validate A* returns null on unsolvable tracks', detail:'If start or goal is inside a wall, or no path exists, A* must return null explicitly. MasterController shows "track not solvable" and skips GA seeding for that generation.', tags:['code','test'], prio:'high' },
+          { id:'p2_05', text:'A* runs once per track layout change', detail:'Not per car, not per frame. Cache the result. Only re-run when a wall is added/removed or a dynamic obstacle is classified as stationary for >3 seconds.', tags:['perf'] },
+        ]
+      },
+      {
+        title: 'Hybrid GA seeding',
+        tasks: [
+          { id:'p2_06', text:'Convert A* waypoints → genome direction sequence', detail:'For each consecutive waypoint pair, compute (dr, dc) and map to direction index {up=0, right=1, down=2, left=3}. Pad to GENOME_LENGTH with neutral moves.', tags:['code','math'], prio:'critical' },
+          { id:'p2_07', text:'Seed 30% of population from A* genome (light mutation)', detail:'Apply 8% mutation to seeded clones so they diverge from each other. Fill remaining 70% randomly for diversity. Prevents the seeded 30% from all finding the same local optimum.', tags:['code','math'], prio:'critical' },
+          { id:'p2_08', text:'Benchmark: generations to first lap with vs without seeding', detail:'Expected result: unseeded GA solves in 40–80 generations. A*-seeded GA solves in 5–12 generations. Log this to console for documentation.', tags:['test'], prio:'high' },
+          { id:'p2_09', text:'A* reference path visualisation (debug toggle)', detail:'Render the A* path as a thin white line on the track surface (line renderer). Toggle with a keyboard shortcut. Essential for debugging why the GA is diverging from the optimal route.', tags:['visual'] },
+        ]
+      }
+    ]
+  },
+  {
+    id: 'phase-3',
+    phase: '3',
+    color: '#a78bfa',
+    title: 'Kalman filter obstacle avoidance',
+    subtitle: 'State estimation, prediction, NN integration, fitness penalisation',
+    sections: [
+      {
+        title: 'Kalman filter core',
+        tasks: [
+          { id:'p3_01', text:'Implement 4-state Kalman filter (x, y, vx, vy)', detail:'State vector: [x, y, vx, vy]. Transition matrix F uses constant-velocity model. Observation matrix H = [[1,0,0,0],[0,1,0,0]] — we only measure position.', tags:['code','math'], prio:'critical' },
+          { id:'p3_02', text:'Tune Q (process noise) and R (measurement noise)', detail:'Q controls how much the model trusts its own physics. R controls trust in sensors. Higher R = smoother but laggier response. Start: Q diagonal = [0.05, 0.05, 1.5, 1.5], R = [[9,0],[0,9]].', tags:['math'], prio:'critical' },
+          { id:'p3_03', text:'Implement predictAhead(steps, dt) method', detail:'Project state forward N steps without updating P. Returns {x, y} of predicted position. Use steps=30 for ~0.5s lookahead at 60fps. This feeds the NN obstacle sensors.', tags:['code','math'], prio:'critical' },
+          { id:'p3_04', text:'Track uncertainty growth during occlusion', detail:'When no sensor update is received, P keeps growing (predict() only, no update()). Expose kf.uncertainty = sqrt(P[0][0] + P[1][1]). Visualise as expanding ellipse.', tags:['code','math'], prio:'high' },
+          { id:'p3_05', text:'Inject measurement noise to simulate real sensors', detail:'Add Gaussian noise (σ≈4px) to measured positions before calling kf.update(). Without noise injection, the KF converges too tightly and becomes brittle.', tags:['code','math'] },
+        ]
+      },
+      {
+        title: 'ObstacleTracker integration',
+        tasks: [
+          { id:'p3_06', text:'One ObstacleTracker instance per dynamic obstacle', detail:'Pedestrians and moving cars each have their own KF instance. Initialise from first detection. Dispose when obstacle leaves the scene.', tags:['code'], prio:'critical' },
+          { id:'p3_07', text:'SphereCast detection gates the KF update call', detail:'If SphereCast detects the obstacle this frame → call kf.update(). If not detected (occluded) → predict only. The filter keeps tracking through occlusion automatically.', tags:['code'], prio:'critical' },
+          { id:'p3_08', text:'Confidence-weighted NN signal', detail:'obstacleInput[i] *= max(0.2, 1 - uncertainty / 80). High uncertainty = weaker avoidance signal. Car does not panic about an obstacle it is losing track of.', tags:['code','math'], prio:'high' },
+          { id:'p3_09', text:'Validate KF converges within 10 frames of fresh detection', detail:'Log initial vs settled uncertainty. If KF takes > 30 frames to stabilise, Q/R are mistuned. Write a unit test for this.', tags:['test'] },
+        ]
+      },
+      {
+        title: 'Fitness function update',
+        tasks: [
+          { id:'p3_10', text:'Collision penalty references actual obstacle position', detail:'−500 fitness if car collides with real obstacle body. Use Rapier collision events, not distance checks.', tags:['code','math'], prio:'critical' },
+          { id:'p3_11', text:'Proximity penalty references Kalman ghost position', detail:'Soft penalty: −(CAUTION_RADIUS − dist) × 0.5 when car approaches predicted position. Trains proactive avoidance, not just reactive. CAUTION_RADIUS = 80px recommended.', tags:['code','math'], prio:'critical' },
+          { id:'p3_12', text:'Verify GA learns proactive avoidance by generation 15–25', detail:'Compare average minimum approach distance to obstacles in generation 5 vs 25. Expect a measurable increase. If not, the proximity penalty weight is too low.', tags:['test'], prio:'high' },
+        ]
+      }
+    ]
+  },
+  {
+    id: 'phase-4',
+    phase: '4',
+    color: '#f87171',
+    title: 'Advanced 3D visuals',
+    subtitle: 'PBR materials, prediction ghosts, post-processing, HUD',
+    sections: [
+      {
+        title: 'Scene & materials',
+        tasks: [
+          { id:'p4_01', text:'HDR skybox for image-based lighting (IBL)', detail:'Load a .hdr environment map. All car bodies and asphalt reflect the environment. IBL is the single biggest PBR quality upgrade. Use a 2K HDR — 4K has diminishing returns.', tags:['visual'], prio:'high' },
+          { id:'p4_02', text:'Car body: PBR clearcoat material', detail:'Set metallic=0.9, roughness=0.15, clearCoat=1.0, clearCoatRoughness=0.05. Produces layered lacquer look. Each car in the population gets a unique hue via a HSL-shifted albedo.', tags:['visual'] },
+          { id:'p4_03', text:'Asphalt: planar reflection texture (256×256)', detail:'Mirror texture at 1/4 resolution gives convincing wet-asphalt reflections at a fraction of SSR cost. Use SSR only as an optional "high quality" toggle, not the default.', tags:['visual','perf'] },
+          { id:'p4_04', text:'Load pedestrian GLTF with Mixamo animations', detail:'Use @babylonjs/loaders for GLTF. Attach AnimationGroup: idle, walk, run. Blend based on KF velocity magnitude. Mixamo "Walking" + "Running" are free assets.', tags:['visual','code'] },
+          { id:'p4_05', text:'Moving cars: tail light emissive + wheel rotation', detail:'Set rear light mesh emissive = red. Rotate wheel meshes each frame by velocity/wheelRadius. Adds perceived realism with minimal cost.', tags:['visual'] },
+        ]
+      },
+      {
+        title: 'Kalman visualisation',
+        tasks: [
+          { id:'p4_06', text:'Prediction ghost: semi-transparent wireframe mesh', detail:'Clone obstacle mesh, set material wireframe=true, alpha=0.35, emissive=#a78bfa. Position at kf.predictAhead(30, dt). Ghost appears where obstacle will be, not where it is.', tags:['visual'], prio:'high' },
+          { id:'p4_07', text:'Uncertainty ellipse: 3D toruslike ring', detail:'Scale an ellipse mesh by kf.uncertainty × confidence. Rotate to align with velocity vector. Use amber emissive colour — grows as obstacle becomes erratic or occluded.', tags:['visual'] },
+          { id:'p4_08', text:'Sensor ray visualisation: green/amber LineRenderer', detail:'Render wall sensor rays in purple/grey. Rays that hit an obstacle ghost turn amber with a glow dot at the hit point. Toggle with F2 key.', tags:['visual'] },
+          { id:'p4_09', text:'Motion trail: particle system behind fast obstacles', detail:'Emit 12 billboard particles per frame behind fast-moving cars. Use ribbon trail for pedestrians. Fade out over 0.3s. Conveys velocity direction at a glance.', tags:['visual'] },
+        ]
+      },
+      {
+        title: 'Post-processing pipeline',
+        tasks: [
+          { id:'p4_10', text:'Bloom: emissive headlights and ghost meshes pop', detail:'BabylonJS DefaultRenderingPipeline. Set bloomWeight=0.4, bloomKernel=64. Only emissive materials contribute — keeps the effect targeted.', tags:['visual'], prio:'high' },
+          { id:'p4_11', text:'SMAA anti-aliasing (replaces MSAA in WebGPU)', detail:'MSAA is less effective with deferred rendering. SMAA is a post-process — add to the pipeline. Near-MSAA quality at half the cost.', tags:['visual','perf'] },
+          { id:'p4_12', text:'Ambient occlusion (SSAO2) on scene geometry', detail:'Adds contact shadows where tyres meet road, walls meet floor. BabylonJS SSAO2 pass — set radius=1.5, totalStrength=0.8. Disable on mobile/low-end.', tags:['visual','perf'] },
+          { id:'p4_13', text:'Depth of field: blur background beyond best car', detail:'Focus plane follows the best-fitness car each generation. Creates a "camera following action" feel. BabylonJS DepthOfFieldEffect.', tags:['visual'] },
+        ]
+      },
+      {
+        title: 'HUD & neural network display',
+        tasks: [
+          { id:'p4_14', text:'HTML/CSS HUD layered over 3D canvas', detail:'Use z-index layering — canvas below, HUD div above with pointer-events:none. React or vanilla DOM. Keeps the 3D engine free of 2D UI overhead.', tags:['code','visual'], prio:'high' },
+          { id:'p4_15', text:'Live NN weight visualiser (Canvas 2D)', detail:'Draw nodes as circles, edges as lines. Line colour: green (positive weight), red (negative). Line width: |weight| × 3. Update every 200ms for best car only.', tags:['visual','code'], prio:'high' },
+          { id:'p4_16', text:'Generation/fitness chart (rolling 60-gen history)', detail:'Use Canvas2D or lightweight chart. Show max fitness, avg fitness, diversity index. Essential for diagnosing stalled learning.', tags:['visual','code'] },
+          { id:'p4_17', text:'Sensor input bar display per sensor (0–1 normalised)', detail:'10 vertical bars — 5 wall sensors (blue), 5 Kalman sensors (purple). Bars fill top-down: red when value > 0.8 (danger). Helps tune sensor angles during debugging.', tags:['visual','code'] },
+        ]
+      }
+    ]
+  },
+  {
+    id: 'phase-5',
+    phase: '5',
+    color: '#7a8a7d',
+    title: 'Polish, testing & deployment',
+    subtitle: 'Quality assurance, performance profiling, hosting',
+    sections: [
+      {
+        title: 'Testing checklist',
+        tasks: [
+          { id:'p5_01', text:'Unit test: KF converges in < 10 frames from cold start', detail:'Inject 10 noiseless measurements at fixed velocity. Assert kf.uncertainty < 5.0 after 10 updates. Fail if > 30.', tags:['test'], prio:'critical' },
+          { id:'p5_02', text:'Unit test: A* returns null on blocked track', detail:'Fill all cells between start and goal. Assert astar() === null. Also test that a minimal 1-cell-wide corridor returns a path.', tags:['test'], prio:'critical' },
+          { id:'p5_03', text:'Integration test: GA solves simple track within 15 generations', detail:'Use a straight track, population 50. Assert best car reaches goal in ≤ 15 generations. This validates the full NN + fitness + mutation pipeline.', tags:['test'], prio:'high' },
+          { id:'p5_04', text:'Regression: A* seeding reduces generation count vs baseline', detail:'Log generation-to-first-lap for 5 runs each, seeded vs random init. Assert seeded mean < random mean × 0.5.', tags:['test'] },
+          { id:'p5_05', text:'Visual regression: KF ghost visible during occlusion frames', detail:'Manually trigger an occlusion event. Assert ghost mesh remains rendered at predicted position (not snapping to zero).', tags:['test','visual'] },
+        ]
+      },
+      {
+        title: 'Performance targets',
+        tasks: [
+          { id:'p5_06', text:'100 cars × 7 sensors: maintain 60fps (GPU < 8ms)', detail:'Profile with browser DevTools GPU flame chart. If over budget, reduce sensor update rate to every 3rd frame or use instanced mesh for car bodies.', tags:['perf'], prio:'high' },
+          { id:'p5_07', text:'GA worker message round-trip: < 5ms per generation', detail:'Measure time from posting genome array to receiving next-gen result. SharedArrayBuffer should give < 1ms transfer; algorithm itself ~ 2–3ms for pop=100.', tags:['perf'] },
+          { id:'p5_08', text:'WASM Rapier physics: < 2ms per tick', detail:'Use Rapier debug renderer for the first dev session to verify collision shape accuracy. Disable debug renderer in production build.', tags:['perf'] },
+          { id:'p5_09', text:'Bundle size: < 1.5MB gzip (lazy-load GLTF assets)', detail:'BabylonJS core tree-shakes well. Import only used modules. GLTF pedestrian/car models load after the first frame renders.', tags:['perf'] },
+        ]
+      },
+      {
+        title: 'Deployment & documentation',
+        tasks: [
+          { id:'p5_10', text:'Deploy to Vercel or Cloudflare Pages with COOP/COEP headers', detail:'Both support custom response headers required for SharedArrayBuffer. Add _headers file (Cloudflare) or vercel.json (Vercel) with the two COOP/COEP headers.', tags:['code'], prio:'high' },
+          { id:'p5_11', text:'Capability detection page for unsupported browsers', detail:'Test navigator.gpu availability and WASM streaming. Show a graceful fallback message on browsers without WebGPU support (e.g. Firefox 2026 without the flag).', tags:['code'] },
+          { id:'p5_12', text:'README: architecture diagram, quick-start, tuning guide', detail:'Document the 5 most impactful tuning knobs: population size, mutation rate schedule, proximity penalty weight, lookahead steps, sensor count.', tags:['code'] },
+          { id:'p5_13', text:'Save/load best genome to localStorage', detail:'Serialize the best genome as a JSON string. Auto-save every 5 generations. Load on page reload so training survives browser refreshes.', tags:['code'] },
+        ]
+      }
+    ]
+  }
+];
+
+const PHASE_COLORS = { '0':'#3ddc84','1':'#4eb8ff','2':'#f0a500','3':'#a78bfa','4':'#f87171','5':'#7a8a7d' };
+let state = {};
+let activeFilter = 'all';
+
+function loadState() {
+  try { state = JSON.parse(localStorage.getItem('sim_checklist') || '{}'); } catch(e) { state = {}; }
+}
+function saveState() {
+  localStorage.setItem('sim_checklist', JSON.stringify(state));
+}
+
+function toggle(id) {
+  state[id] = !state[id];
+  saveState();
+  updateUI();
+}
+
+function getAllTasks() {
+  return PHASES.flatMap(p => p.sections.flatMap(s => s.tasks));
+}
+
+function updateUI() {
+  const all = getAllTasks();
+  const done = all.filter(t => state[t.id]).length;
+  const total = all.length;
+  document.getElementById('done-count').textContent = done;
+  document.getElementById('total-count').textContent = total;
+  const pct = total ? (done / total * 100) : 0;
+  document.getElementById('prog-bar').style.width = pct + '%';
+
+  document.querySelectorAll('.task-item').forEach(el => {
+    const id = el.dataset.id;
+    if (state[id]) el.classList.add('checked'); else el.classList.remove('checked');
+  });
+
+  PHASES.forEach(p => {
+    const tasks = p.sections.flatMap(s => s.tasks);
+    const pDone = tasks.filter(t => state[t.id]).length;
+    const el = document.querySelector(`.sidebar-link[data-phase="${p.id}"]`);
+    if (!el) return;
+    el.querySelector('.sidebar-count').textContent = pDone + '/' + tasks.length;
+    el.classList.remove('done','partial');
+    if (pDone === tasks.length) el.classList.add('done');
+    else if (pDone > 0) el.classList.add('partial');
+    const dot = el.querySelector('.sidebar-dot');
+    if (pDone === tasks.length) dot.style.background = '#3ddc84';
+    else if (pDone > 0) dot.style.background = '#f0a500';
+    else dot.style.background = '';
+
+    const numEl = document.querySelector(`.phase-stat-num[data-phase="${p.id}"]`);
+    if (numEl) { numEl.textContent = pDone + '/' + tasks.length; numEl.style.color = pDone === tasks.length ? '#3ddc84' : pDone > 0 ? '#f0a500' : '#4a574d'; }
+  });
+}
+
+function renderTag(t) {
+  const map = { code:'tag-code', math:'tag-math', visual:'tag-visual', test:'tag-test', perf:'tag-perf' };
+  return `<span class="tag ${map[t]||'tag-code'}">${t}</span>`;
+}
+
+function renderPrio(p) {
+  if (!p || p === 'med') return '';
+  const map = { critical:'prio-critical', high:'prio-high' };
+  return `<span class="task-priority ${map[p]||'prio-med'}">${p}</span>`;
+}
+
+function buildSidebar() {
+  const sb = document.getElementById('sidebar');
+  sb.innerHTML = PHASES.map(p => `
+    <div class="sidebar-section">
+      <div class="sidebar-phase-header">Phase ${p.phase}</div>
+      <a class="sidebar-link" data-phase="${p.id}" href="#${p.id}" onclick="highlightSection('${p.id}')">
+        <div class="sidebar-dot"></div>
+        <span>${p.title}</span>
+        <span class="sidebar-count">0/0</span>
+      </a>
+    </div>`).join('');
+}
+
+function buildMain() {
+  const mc = document.getElementById('main-content');
+  mc.innerHTML = PHASES.map(p => `
+    <section class="phase-section" id="${p.id}" data-phase="${p.phase}">
+      <div class="phase-header">
+        <div class="phase-number" style="background:${PHASE_COLORS[p.phase]}">${p.phase}</div>
+        <div>
+          <div class="phase-title">${p.title}</div>
+          <div class="phase-subtitle">${p.subtitle}</div>
+        </div>
+        <div class="phase-stats">
+          <div class="phase-stat-num" data-phase="${p.id}">0/0</div>
+          <div class="phase-stat-lbl">complete</div>
+        </div>
+      </div>
+      ${p.sections.map(s => `
+        <div class="sub-section">
+          <div class="sub-title">${s.title}</div>
+          ${s.tasks.map(t => `
+            <div class="task-item${state[t.id]?' checked':''}" data-id="${t.id}" onclick="toggle('${t.id}')">
+              <div class="task-checkbox">
+                <svg class="check-svg" width="10" height="8" viewBox="0 0 10 8" fill="none">
+                  <path d="M1 3.5L4 7L9 1" stroke="#0d0f0e" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </div>
+              <div class="task-body">
+                <div class="task-text">${t.text}</div>
+                <div class="task-detail">${t.detail}</div>
+                ${t.tags || t.prio ? `<div class="task-tags">${(t.tags||[]).map(renderTag).join('')}${renderPrio(t.prio)}</div>` : ''}
+              </div>
+            </div>`).join('')}
+        </div>`).join('')}
+    </section>`).join('') + buildSummary();
+}
+
+function buildSummary() {
+  const all = getAllTasks();
+  const crit = all.filter(t => t.prio === 'critical').length;
+  const vis  = all.filter(t => (t.tags||[]).includes('visual')).length;
+  const perf = all.filter(t => (t.tags||[]).includes('perf')).length;
+  const test = all.filter(t => (t.tags||[]).includes('test')).length;
+  return `
+  <div class="summary-grid">
+    <div class="summary-card"><div class="summary-label">Total tasks</div><div class="summary-value" style="color:#4eb8ff">${all.length}</div></div>
+    <div class="summary-card"><div class="summary-label">Critical path</div><div class="summary-value" style="color:#f87171">${crit}</div></div>
+    <div class="summary-card"><div class="summary-label">Visual tasks</div><div class="summary-value" style="color:#f0a500">${vis}</div></div>
+    <div class="summary-card"><div class="summary-label">Perf tasks</div><div class="summary-value" style="color:#3ddc84">${perf}</div></div>
+    <div class="summary-card"><div class="summary-label">Test tasks</div><div class="summary-value" style="color:#a78bfa">${test}</div></div>
+    <div class="summary-card"><div class="summary-label">Phases</div><div class="summary-value" style="color:#7a8a7d">6</div></div>
+  </div>
+  <button class="reset-btn" onclick="confirmReset()">↺ Reset all progress</button>`;
+}
+
+function filterPhase(ph) {
+  activeFilter = ph;
+  document.querySelectorAll('.phase-pill').forEach(el => {
+    el.classList.toggle('active', el.dataset.phase === ph || (ph === 'all' && el.dataset.phase === 'all'));
+  });
+  document.querySelectorAll('.phase-section').forEach(el => {
+    if (ph === 'all') el.style.display = '';
+    else el.style.display = el.dataset.phase === ph ? '' : 'none';
+  });
+}
+
+function highlightSection(id) {
+  document.querySelectorAll('.sidebar-link').forEach(el => el.classList.toggle('active', el.dataset.phase === id));
+}
+
+function confirmReset() {
+  if (confirm('Reset all progress? This cannot be undone.')) {
+    state = {};
+    saveState();
+    updateUI();
+  }
+}
+
+loadState();
+buildSidebar();
+buildMain();
+updateUI();
+</script>
+</body>
+</html>

@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Layered Corrosion Detector</title>
+    <style>
+        /* Modern UI Styling */
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #0f0c29; color: #fff; font-family: 'Inter', sans-serif; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+        #topbar { background: #1b1b3a; padding: 10px 20px; display: flex; align-items: center; gap: 15px; border-bottom: 2px solid #ff007f; box-shadow: 0 4px 15px rgba(0,0,0,0.5); z-index: 100; }
+        h1 { font-size: 16px; color: #ff007f; text-transform: uppercase; letter-spacing: 2px; }
+        .btn { background: #2d2d5a; border: none; color: #00d2ff; padding: 8px 15px; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: bold; transition: 0.2s; }
+        .btn:hover { background: #3d3d7a; color: #fff; transform: translateY(-1px); }
+        .btn.active { background: #ff007f; color: #fff; }
+        #file-btn { background: #00d2ff; color: #000; padding: 8px 20px; border-radius: 4px; font-weight: 800; cursor: pointer; }
+        
+        #main { flex: 1; display: flex; position: relative; }
+        #canvas-container { flex: 1; background: radial-gradient(circle, #1b1b3a 0%, #0f0c29 100%); }
+        #sidebar { width: 280px; background: rgba(20, 20, 45, 0.9); border-left: 1px solid #333; display: flex; flex-direction: column; padding: 15px; overflow-y: auto; }
+        
+        .panel { background: rgba(255,255,255,0.05); padding: 12px; border-radius: 8px; margin-bottom: 15px; border-left: 3px solid #00d2ff; }
+        .panel h3 { font-size: 11px; text-transform: uppercase; color: #888; margin-bottom: 8px; }
+        .stat { display: flex; justify-content: space-between; margin-bottom: 5px; font-size: 13px; }
+        .value { color: #00d2ff; font-family: monospace; }
+        
+        .mesh-item { padding: 8px; margin: 4px 0; border-radius: 4px; font-size: 11px; cursor: pointer; background: rgba(255,255,255,0.03); border: 1px solid transparent; }
+        .mesh-item:hover { border-color: #ff007f; background: rgba(255,0,127,0.1); }
+        .mesh-item.corrosion { color: #ff007f; border-left: 3px solid #ff007f; }
+
+        #drop-zone { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(15,12,41,0.8); z-index: 50; border: 3px dashed #333; pointer-events: none; }
+    </style>
+</head>
+<body>
+
+<div id="topbar">
+    <h1>Corrosion Scan v2</h1>
+    <label id="file-btn" for="file-input">IMPORT GLB</label>
+    <input type="file" id="file-input" style="display:none" accept=".glb,.gltf">
+    <button class="btn active" id="mode-normal">Standard</button>
+    <button class="btn" id="mode-corrosion">Detect Corrosion</button>
+    <button class="btn" id="mode-wire">Wireframe</button>
+    <button class="btn" id="view-top">Top View</button>
+    <button class="btn" id="btn-export" style="background:#4caf50; color:#fff;">📊 Export CSV</button>
+</div>
+
+<div id="main">
+    <div id="canvas-container">
+        <div id="drop-zone">DROP GLB HERE</div>
+    </div>
+    
+    <div id="sidebar">
+        <div class="panel">
+            <h3>Layer Data</h3>
+            <div class="stat"><span>Layers Found</span><span class="value" id="count-layers">0</span></div>
+            <div class="stat"><span>Corrosion Pts</span><span class="value" id="count-corrosion" style="color:#ff007f">0</span></div>
+        </div>
+
+        <div class="panel">
+            <h3>Scanner Settings</h3>
+            <div style="font-size:11px">Keyword Filtering:</div>
+            <div style="color:#888; font-size:10px; margin-bottom:10px">Sand, Grass, Dirt, Soil</div>
+            <button class="btn" style="width:100%" onclick="reScan()">Re-Scan Surface</button>
+        </div>
+
+        <div class="panel" style="flex:1; overflow-y:auto">
+            <h3>Detected Objects</h3>
+            <div id="mesh-list"></div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+<script>
+    let scene, camera, renderer, controls, model;
+    let originalMaterials = new Map();
+    const corrosionMaterial = new THREE.MeshBasicMaterial({ color: 0xff007f, side: THREE.DoubleSide });
+    const inactiveMaterial = new THREE.MeshBasicMaterial({ color: 0x222244, transparent: true, opacity: 0.3 });
+
+    // 1. Scene Setup
+    function init() {
+        scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x0f0c29);
+        
+        camera = new THREE.PerspectiveCamera(45, (window.innerWidth - 280) / window.innerHeight, 0.1, 10000);
+        camera.position.set(200, 200, 200);
+
+        renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth - 280, window.innerHeight);
+        renderer.outputEncoding = THREE.sRGBEncoding;
+        document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+        controls = new THREE.OrbitControls(camera, renderer.domElement);
+        
+        const ambient = new THREE.AmbientLight(0xffffff, 0.8);
+        scene.add(ambient);
+        const sun = new THREE.DirectionalLight(0xffffff, 1);
+        sun.position.set(500, 500, 500);
+        scene.add(sun);
+
+        animate();
+    }
+
+    // 2. Load and Detect Logic
+    function loadGLB(url) {
+        const loader = new THREE.GLTFLoader();
+        loader.load(url, (gltf) => {
+            if (model) scene.remove(model);
+            model = gltf.scene;
+            scene.add(model);
+            
+            originalMaterials.clear();
+            let meshes = [];
+            
+            model.traverse(node => {
+                if (node.isMesh) {
+                    originalMaterials.set(node.uuid, node.material);
+                    meshes.push(node);
+                    
+                    // Logic to find "Corrosion" (Sand, Grass, etc.)
+                    const name = (node.name + node.material.name).toLowerCase();
+                    node.userData.isCorrosion = /sand|grass|dirt|soil|flower|leaf|sakura/.test(name);
+                }
+            });
+
+            document.getElementById('count-layers').innerText = meshes.length;
+            document.getElementById('count-corrosion').innerText = meshes.filter(m => m.userData.isCorrosion).length;
+            document.getElementById('drop-zone').style.display = 'none';
+            
+            buildList(meshes);
+            autoCenter(model);
+        });
+    }
+
+    function buildList(meshes) {
+        const container = document.getElementById('mesh-list');
+        container.innerHTML = '';
+        meshes.forEach(m => {
+            const div = document.createElement('div');
+            div.className = `mesh-item ${m.userData.isCorrosion ? 'corrosion' : ''}`;
+            div.innerText = m.name || "Unnamed Layer";
+            div.onclick = () => {
+                controls.target.copy(m.getWorldPosition(new THREE.Vector3()));
+                controls.update();
+            };
+            container.appendChild(div);
+        });
+    }
+
+    function setMode(mode) {
+        if (!model) return;
+        model.traverse(node => {
+            if (node.isMesh) {
+                if (mode === 'corrosion') {
+                    node.material = node.userData.isCorrosion ? corrosionMaterial : inactiveMaterial;
+                } else if (mode === 'wire') {
+                    node.material = new THREE.MeshBasicMaterial({ wireframe: true, color: 0x00d2ff });
+                } else {
+                    node.material = originalMaterials.get(node.uuid);
+                }
+            }
+        });
+    }
+
+    function autoCenter(obj) {
+        const box = new THREE.Box3().setFromObject(obj);
+        const center = box.getCenter(new THREE.Vector3());
+        controls.target.copy(center);
+        controls.update();
+    }
+
+    document.getElementById('btn-export').onclick = () => {
+    let csvContent = "data:text/csv;charset=utf-8,name,x,y,z\n";
+    
+    model.traverse(node => {
+        if (node.isMesh && node.userData.isCorrosion) {
+            const pos = new THREE.Vector3();
+            node.getWorldPosition(pos);
+            csvContent += `${node.name},${pos.x.toFixed(2)},${pos.y.toFixed(2)},${pos.z.toFixed(2)}\n`;
+        }
+    });
+
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement("a");
+    link.setAttribute("href", encodedUri);
+    link.setAttribute("download", "corrosion_data.csv");
+    document.body.appendChild(link);
+    link.click();
+};
+
+    // Event Listeners
+    document.getElementById('file-input').onchange = (e) => {
+        const url = URL.createObjectURL(e.target.files[0]);
+        loadGLB(url);
+    };
+
+    document.getElementById('mode-normal').onclick = () => { 
+        setActive('mode-normal'); setMode('normal'); 
+    };
+    document.getElementById('mode-corrosion').onclick = () => { 
+        setActive('mode-corrosion'); setMode('corrosion'); 
+    };
+    document.getElementById('mode-wire').onclick = () => { 
+        setActive('mode-wire'); setMode('wire'); 
+    };
+    
+    document.getElementById('view-top').onclick = () => {
+        camera.position.set(0, 1000, 0);
+        controls.update();
+    };
+
+    function setActive(id) {
+        document.querySelectorAll('.btn').forEach(b => b.classList.remove('active'));
+        document.getElementById(id).classList.add('active');
+    }
+
+    function animate() {
+        requestAnimationFrame(animate);
+        renderer.render(scene, camera);
+        controls.update();
+    }
+
+    window.onresize = () => {
+        camera.aspect = (window.innerWidth - 280) / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth - 280, window.innerHeight);
+    };
+
+    init();
+</script>
+</body>
+</html>
+
+# The "Corrosion Loop"
+def update_physics(car_position):
+    # 1. Only check points at the same height (Y)
+    relevant_points = [p for p in corrosion_list if abs(p.y - car_position.y) < 2.0]
+    
+    # 2. Check distance
+    for point in relevant_points:
+        dist = calculate_distance(car_position, point)
+        
+        if dist < 4.0: # If car is touching the pink zone
+            car.speed *= 0.7 # 30% speed penalty
+            car.spawn_particles("pink_dust")
+            return # Exit loop once hit found

@@ -1,0 +1,609 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Layered Corrosion Detector</title>
+    <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@400;700;900&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg: #080714;
+            --surface: #0d0b1e;
+            --surface2: #12102a;
+            --border: #1e1c3a;
+            --accent-cyan: #00e5ff;
+            --accent-pink: #ff2d78;
+            --accent-green: #00ff9d;
+            --accent-yellow: #ffe600;
+            --text: #c8c3e8;
+            --text-dim: #5a5580;
+            --font-mono: 'Share Tech Mono', monospace;
+            --font-display: 'Orbitron', monospace;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: var(--bg); color: var(--text); font-family: var(--font-mono); height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+
+        /* ── TOPBAR ── */
+        #topbar {
+            background: var(--surface);
+            padding: 0 16px;
+            height: 52px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            border-bottom: 1px solid var(--border);
+            box-shadow: 0 0 30px rgba(0,229,255,0.08);
+            flex-shrink: 0;
+            z-index: 100;
+        }
+        .logo { font-family: var(--font-display); font-size: 13px; font-weight: 900; color: var(--accent-cyan); letter-spacing: 3px; margin-right: 12px; white-space: nowrap; text-shadow: 0 0 20px rgba(0,229,255,0.5); }
+        .sep { width: 1px; height: 28px; background: var(--border); margin: 0 4px; }
+
+        .btn {
+            background: transparent;
+            border: 1px solid var(--border);
+            color: var(--text-dim);
+            padding: 0 14px;
+            height: 32px;
+            border-radius: 3px;
+            cursor: pointer;
+            font-family: var(--font-mono);
+            font-size: 11px;
+            letter-spacing: 1px;
+            transition: all 0.15s;
+            white-space: nowrap;
+        }
+        .btn:hover { border-color: var(--accent-cyan); color: var(--accent-cyan); }
+        .btn.active-cyan { border-color: var(--accent-cyan); color: var(--accent-cyan); background: rgba(0,229,255,0.08); box-shadow: 0 0 10px rgba(0,229,255,0.2) inset; }
+        .btn.active-pink { border-color: var(--accent-pink); color: var(--accent-pink); background: rgba(255,45,120,0.1); box-shadow: 0 0 10px rgba(255,45,120,0.2) inset; }
+        .btn.active-green { border-color: var(--accent-green); color: var(--accent-green); background: rgba(0,255,157,0.08); }
+        .btn.active-yellow { border-color: var(--accent-yellow); color: var(--accent-yellow); background: rgba(255,230,0,0.08); }
+
+        .btn-import { background: var(--accent-cyan); color: #000; font-weight: 700; border: none; padding: 0 18px; font-family: var(--font-display); font-size: 10px; display: flex; align-items: center; justify-content: center; }
+        .btn-import:hover { background: #33eeff; color: #000; }
+
+        .btn-export { background: var(--accent-green); color: #000; font-weight: 700; border: none; padding: 0 14px; font-family: var(--font-display); font-size: 10px; }
+        .btn-export:hover { background: #33ffbb; }
+
+        #paint-indicator {
+            display: none;
+            align-items: center;
+            gap: 6px;
+            padding: 0 10px;
+            height: 32px;
+            border-radius: 3px;
+            font-size: 11px;
+            border: 1px solid var(--accent-pink);
+            color: var(--accent-pink);
+            background: rgba(255,45,120,0.1);
+            animation: pulse-border 1.5s infinite;
+        }
+        #paint-indicator.active { display: flex; }
+        @keyframes pulse-border { 0%,100%{box-shadow:0 0 0 0 rgba(255,45,120,0.4)} 50%{box-shadow:0 0 0 4px rgba(255,45,120,0)} }
+
+        .dot { width: 8px; height: 8px; border-radius: 50%; }
+        .dot-pink { background: var(--accent-pink); box-shadow: 0 0 8px var(--accent-pink); }
+
+        /* ── MAIN LAYOUT ── */
+        #main { flex: 1; display: flex; overflow: hidden; position: relative; }
+        #canvas-container { flex: 1; position: relative; cursor: default; }
+        #canvas-container.paint-mode { cursor: crosshair; }
+
+        #drop-zone {
+            position: absolute; inset: 0;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            background: var(--bg); z-index: 50;
+            pointer-events: none;
+            gap: 16px;
+        }
+        #drop-zone .dz-icon { font-size: 48px; opacity: 0.3; }
+        #drop-zone .dz-title { font-family: var(--font-display); font-size: 14px; letter-spacing: 4px; color: var(--text-dim); }
+
+        #sidebar {
+            width: 270px;
+            background: var(--surface);
+            border-left: 1px solid var(--border);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            flex-shrink: 0;
+        }
+
+        .panel { border-bottom: 1px solid var(--border); padding: 12px 14px; }
+        .panel-title { font-family: var(--font-display); font-size: 9px; letter-spacing: 3px; color: var(--text-dim); margin-bottom: 10px; }
+
+        .stat-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-size: 12px; }
+        .stat-label { color: var(--text-dim); }
+        .stat-val { font-family: var(--font-display); font-size: 13px; }
+        .val-cyan { color: var(--accent-cyan); }
+        .val-pink { color: var(--accent-pink); }
+        .val-green { color: var(--accent-green); }
+        .val-gray { color: #555; }
+
+        #height-bar {
+            height: 8px; border-radius: 4px; margin-top: 4px;
+            background: linear-gradient(to right, #0050ff, #00e5ff, #00ff9d, #ffe600, #ff6a00, #ff2d78);
+        }
+        .height-labels { display: flex; justify-content: space-between; font-size: 9px; color: var(--text-dim); margin-top: 3px; }
+
+        .paint-legend { display: flex; gap: 10px; margin-bottom: 8px; }
+        .legend-item { display: flex; align-items: center; gap: 5px; font-size: 11px; }
+        .legend-swatch { width: 12px; height: 12px; border-radius: 2px; }
+
+        .brush-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 11px; }
+        .brush-row label { color: var(--text-dim); width: 60px; flex-shrink: 0; }
+        input[type=range] { flex: 1; accent-color: var(--accent-cyan); }
+
+        .paint-btns { display: flex; gap: 6px; }
+        .paint-btns .btn { flex: 1; height: 28px; font-size: 10px; }
+
+        #mesh-list-wrap { flex: 1; overflow-y: auto; }
+        #mesh-list { padding: 8px 14px; }
+        .mesh-item {
+            padding: 6px 8px; margin-bottom: 3px; border-radius: 3px; font-size: 10px;
+            cursor: pointer; border: 1px solid transparent; display: flex; align-items: center; gap: 6px;
+            transition: all 0.12s; color: var(--text-dim);
+        }
+        .mesh-item:hover { border-color: var(--border); color: var(--text); background: rgba(255,255,255,0.03); }
+        .mesh-item.is-track { color: var(--accent-pink); border-left: 2px solid var(--accent-pink); }
+
+        #tooltip {
+            position: absolute; background: rgba(13,11,30,0.95); border: 1px solid var(--border);
+            padding: 8px 12px; border-radius: 4px; font-size: 11px; pointer-events: none;
+            display: none; z-index: 200; max-width: 200px; line-height: 1.6;
+        }
+        #tooltip .tt-name { color: var(--accent-cyan); font-family: var(--font-display); font-size: 10px; margin-bottom: 4px; }
+        #tooltip .tt-type-track { color: var(--accent-pink); }
+
+        #height-legend {
+            position: absolute; bottom: 12px; left: 12px;
+            background: rgba(8,7,20,0.85); border: 1px solid var(--border);
+            padding: 8px 12px; border-radius: 4px; font-size: 10px;
+            display: none; z-index: 50;
+        }
+        #height-legend.visible { display: block; }
+        #height-bar2 { width: 180px; height: 8px; border-radius: 4px; background: linear-gradient(to right, #0050ff, #00e5ff, #00ff9d, #ffe600, #ff6a00, #ff2d78); }
+
+        #notif {
+            position: absolute; top: 14px; left: 50%; transform: translateX(-50%);
+            background: var(--surface2); border: 1px solid var(--accent-green);
+            color: var(--accent-green); padding: 7px 18px; border-radius: 3px;
+            font-size: 11px; z-index: 300; opacity: 0; pointer-events: none;
+            transition: opacity 0.3s; letter-spacing: 1px;
+        }
+        #notif.show { opacity: 1; }
+    </style>
+</head>
+<body>
+
+<div id="topbar">
+    <div class="logo">CORSCAN·V3</div>
+    <div class="sep"></div>
+    <label class="btn btn-import" for="file-input">⊞ IMPORT GLB</label>
+    <input type="file" id="file-input" style="display:none" accept=".glb,.gltf">
+    <div class="sep"></div>
+    <button class="btn active-cyan" id="mode-normal">STANDARD</button>
+    <button class="btn" id="mode-corrosion">DETECT</button>
+    <button class="btn" id="mode-wire">WIREFRAME</button>
+    <button class="btn" id="mode-height">HEIGHT MAP</button>
+    <div class="sep"></div>
+    <button class="btn" id="mode-paint">🖌 PAINT MODE</button>
+    <div id="paint-indicator"><div class="dot dot-pink"></div> PAINT ACTIVE — CLICK MESH</div>
+    <div class="sep"></div>
+    <button class="btn" id="view-top">TOP VIEW</button>
+    <button class="btn" id="view-reset">RESET CAM</button>
+    <div style="flex:1"></div>
+    <button class="btn btn-export" id="btn-export">⬇ EXPORT CSV</button>
+</div>
+
+<div id="tt-coords" style="color:var(--accent-green); font-weight:bold; margin-top:4px; border-top:1px solid var(--border); padding-top:4px;">
+    POS: 0, 0, 0
+</div>
+
+<div class="panel">
+    <div class="panel-title">SPAWN POINT DECLARATION</div>
+    <div style="font-size:10px; color:var(--text-dim); margin-bottom:8px;">
+        Click a surface in PAINT MODE to log a potential spawn point.
+    </div>
+    <div id="live-spawn-val" style="background:#000; padding:6px; border-radius:3px; font-size:10px; color:var(--accent-green); border:1px solid var(--border); word-break:break-all;">
+        waiting for click...
+    </div>
+</div>
+
+<div id="main">
+    <div id="canvas-container">
+        <div id="drop-zone">
+            <div class="dz-icon">◈</div>
+            <div class="dz-title">DROP GLB / GLTF HERE</div>
+        </div>
+        <div id="height-legend">
+            <div class="hl-title" style="color:var(--text-dim); margin-bottom:5px">HEIGHT GRADIENT</div>
+            <div id="height-bar2"></div>
+            <div class="hl-labels" style="display:flex; justify-content: space-between; font-size: 9px; color: var(--text-dim); margin-top: 3px;"><span id="hl-min">LOW</span><span id="hl-max">HIGH</span></div>
+        </div>
+        <div id="tooltip">
+            <div class="tt-name" id="tt-name">-</div>
+            <div id="tt-type">-</div>
+            <div id="tt-pos">-</div>
+            <div id="tt-height">-</div>
+        </div>
+    </div>
+
+    <div id="sidebar">
+        <div class="panel">
+            <div class="panel-title">LAYER DATA</div>
+            <div class="stat-row"><span class="stat-label">Total Layers</span><span class="stat-val val-cyan" id="count-layers">0</span></div>
+            <div class="stat-row"><span class="stat-label">Track (Pink)</span><span class="stat-val val-pink" id="count-track">0</span></div>
+            <div class="stat-row"><span class="stat-label">Restricted</span><span class="stat-val val-gray" id="count-restricted">0</span></div>
+            <div class="stat-row"><span class="stat-label">Auto-Detected</span><span class="stat-val val-green" id="count-auto">0</span></div>
+        </div>
+
+        <div class="panel">
+            <div class="panel-title">HEIGHT RANGE</div>
+            <div class="stat-row"><span class="stat-label">Min Y</span><span class="stat-val val-cyan" id="h-min">—</span></div>
+            <div class="stat-row"><span class="stat-label">Max Y</span><span class="stat-val val-cyan" id="h-max">—</span></div>
+            <div id="height-bar"></div>
+            <div class="height-labels"><span>LOW</span><span>MID</span><span>HIGH</span></div>
+        </div>
+
+        <div class="panel">
+            <div class="panel-title">PAINT CONTROLS</div>
+            <div class="paint-btns" style="margin-bottom:8px">
+                <button class="btn active-pink" id="paint-track">TRACK</button>
+                <button class="btn" id="paint-restrict">RESTRICT</button>
+                <button class="btn" id="paint-clear">CLEAR</button>
+            </div>
+            <div class="brush-row">
+                <label>OPACITY</label>
+                <input type="range" id="restrict-opacity" min="5" max="60" value="25">
+                <span id="opacity-val" style="font-size:10px;color:var(--text-dim);width:30px">25%</span>
+            </div>
+            <button class="btn" style="width:100%;margin-top:4px" onclick="autoDetectAll()">⟳ RE-AUTO DETECT</button>
+        </div>
+
+        <div id="mesh-list-wrap">
+            <div id="mesh-list"></div>
+        </div>
+    </div>
+</div>
+
+<div id="notif"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+<script>
+let scene, camera, renderer, controls, model;
+let allMeshes = [];
+let originalMaterials = new Map();
+let currentMode = 'normal';
+let paintBrush = 'track';
+let isPaintMode = false;
+let heightBounds = { min: 0, max: 1 };
+
+// Cache static materials to prevent memory leaks
+const MAT_TRACK = new THREE.MeshBasicMaterial({ color: 0xff2d78, side: THREE.DoubleSide });
+const MAT_GHOST = new THREE.MeshBasicMaterial({ color: 0x111122, transparent: true, opacity: 0.15, side: THREE.DoubleSide });
+const heightMatCache = new Map();
+
+function init() {
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x080714);
+
+    const W = window.innerWidth - 270, H = window.innerHeight - 52;
+    camera = new THREE.PerspectiveCamera(45, W / H, 0.01, 100000);
+    camera.position.set(200, 150, 200);
+
+    renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(W, H);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+    controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+
+    scene.add(new THREE.AmbientLight(0xffffff, 0.7));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.2);
+    sun.position.set(500, 800, 300);
+    scene.add(sun);
+
+    renderer.domElement.addEventListener('click', onCanvasClick);
+    renderer.domElement.addEventListener('mousemove', onMouseMove);
+
+    animate();
+}
+
+function loadGLB(url) {
+    const loader = new THREE.GLTFLoader();
+    loader.load(url, (gltf) => {
+        if (model) scene.remove(model);
+        originalMaterials.clear();
+        allMeshes = [];
+        heightMatCache.clear();
+
+        model = gltf.scene;
+        scene.add(model);
+
+        model.traverse(node => {
+            if (node.isMesh) {
+                originalMaterials.set(node.uuid, node.material);
+                node.userData.paintState = 'none';
+                node.userData.autoDetected = false;
+                allMeshes.push(node);
+            }
+        });
+
+        computeHeightBounds();
+        autoDetectAll();
+        autoCenter(model);
+        document.getElementById('drop-zone').style.display = 'none';
+        setMode('normal');
+        notify('MODEL LOADED — ' + allMeshes.length + ' MESHES');
+    });
+}
+
+function computeHeightBounds() {
+    if(allMeshes.length === 0) return;
+    let minY = Infinity, maxY = -Infinity;
+    allMeshes.forEach(m => {
+        const box = new THREE.Box3().setFromObject(m);
+        minY = Math.min(minY, box.min.y);
+        maxY = Math.max(maxY, box.max.y);
+    });
+    heightBounds = { min: minY, max: maxY };
+    document.getElementById('h-min').textContent = minY.toFixed(1);
+    document.getElementById('h-max').textContent = maxY.toFixed(1);
+}
+
+function heightToColor(y) {
+    const t = Math.max(0, Math.min(1, (y - heightBounds.min) / (heightBounds.max - heightBounds.min + 0.001)));
+    const stops = [
+        [0.00, new THREE.Color(0x0050ff)],
+        [0.20, new THREE.Color(0x00e5ff)],
+        [0.40, new THREE.Color(0x00ff9d)],
+        [0.60, new THREE.Color(0xffe600)],
+        [0.80, new THREE.Color(0xff6a00)],
+        [1.00, new THREE.Color(0xff2d78)],
+    ];
+    for (let i = 0; i < stops.length - 1; i++) {
+        if (t >= stops[i][0] && t <= stops[i+1][0]) {
+            const s = (t - stops[i][0]) / (stops[i+1][0] - stops[i][0]);
+            return new THREE.Color().lerpColors(stops[i][1], stops[i+1][1], s);
+        }
+    }
+    return new THREE.Color(0xff2d78);
+}
+
+function getHeightMat(mesh) {
+    if (heightMatCache.has(mesh.uuid)) return heightMatCache.get(mesh.uuid);
+    const box = new THREE.Box3().setFromObject(mesh);
+    const midY = (box.min.y + box.max.y) / 2;
+    const mat = new THREE.MeshBasicMaterial({ color: heightToColor(midY), side: THREE.DoubleSide });
+    heightMatCache.set(mesh.uuid, mat);
+    return mat;
+}
+
+const TRACK_KEYWORDS = /sand|grass|dirt|soil|flower|leaf|sakura|track|road|path|ground/;
+function autoDetectAll() {
+    allMeshes.forEach(m => {
+        if (m.userData.paintState === 'none') {
+            const name = (m.name || '').toLowerCase();
+            if (TRACK_KEYWORDS.test(name)) {
+                m.userData.paintState = 'track';
+                m.userData.autoDetected = true;
+            }
+        }
+    });
+    updateStats();
+    buildList();
+    setMode(currentMode);
+}
+
+function setMode(mode) {
+    currentMode = mode;
+    if (!model) return;
+    document.getElementById('height-legend').classList.toggle('visible', mode === 'height');
+
+    allMeshes.forEach(m => {
+        const state = m.userData.paintState;
+        if (mode === 'normal') {
+            m.material = originalMaterials.get(m.uuid);
+        } else if (mode === 'detect') {
+            m.material = state === 'track' ? MAT_TRACK : MAT_GHOST;
+        } else if (mode === 'wire') {
+            m.material = new THREE.MeshBasicMaterial({ wireframe: true, color: state === 'track' ? 0xff2d78 : 0x00e5ff });
+        } else if (mode === 'height') {
+            m.material = state === 'track' ? MAT_TRACK : getHeightMat(m);
+        }
+    });
+
+    document.querySelectorAll('#topbar .btn').forEach(b => b.classList.remove('active-cyan', 'active-pink', 'active-yellow'));
+    const btnId = { normal: 'mode-normal', detect: 'mode-corrosion', wire: 'mode-wire', height: 'mode-height' }[mode];
+    if (btnId) document.getElementById(btnId).classList.add(mode === 'height' ? 'active-yellow' : mode === 'detect' ? 'active-pink' : 'active-cyan');
+}
+
+const raycaster = new THREE.Raycaster();
+const mouse = new THREE.Vector2();
+let hoverOverlay = null;
+
+function buildHoverOverlay(mesh) {
+    if (hoverOverlay) { scene.remove(hoverOverlay); hoverOverlay = null; }
+    if (!mesh) return;
+    hoverOverlay = new THREE.Mesh(mesh.geometry.clone(), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthTest: false }));
+    hoverOverlay.applyMatrix4(mesh.matrixWorld);
+    scene.add(hoverOverlay);
+}
+ 
+// 2. Updated Raycast to return the exact 'point' in space
+function onMouseMove(e) {
+    const rect = renderer.domElement.getBoundingClientRect();
+    mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    
+    raycaster.setFromCamera(mouse, camera);
+    const hits = raycaster.intersectObjects(allMeshes);
+    
+    if (hits.length > 0) {
+        const hit = hits[0];
+        if (isPaintMode) buildHoverOverlay(hit.object);
+        updateTooltip(e, hit.object, hit.point); // Pass the exact intersection point
+    } else {
+        updateTooltip(e, null, null);
+    }
+}
+ 
+// 3. Click to "Declare" Spawn Point
+function onCanvasClick() {
+    raycaster.setFromCamera(mouse, camera);
+    const hits = raycaster.intersectObjects(allMeshes);
+    
+    if (hits.length > 0) {
+        const hit = hits[0];
+        const point = hit.point;
+        
+        // Log to sidebar for easy copying
+        const codeFormat = `Vector3(${point.x.toFixed(3)}, ${point.y.toFixed(3)}, ${point.z.toFixed(3)})`;
+        document.getElementById('live-spawn-val').textContent = codeFormat;
+        
+        if (isPaintMode) {
+            hit.object.userData.paintState = paintBrush;
+            hit.object.userData.autoDetected = false;
+            // Store the specific point on this mesh if needed
+            hit.object.userData.spawnPoint = { x: point.x, y: point.y, z: point.z };
+            
+            setMode(currentMode);
+            updateStats();
+            buildList();
+            notify('COORD LOGGED');
+        }
+    }
+}
+
+// ─────────────────────────────────────────────
+//  EXPORT CSV (Fixed)
+// ─────────────────────────────────────────────
+document.getElementById('btn-export').onclick = () => {
+    if (!model || allMeshes.length === 0) { 
+        notify('NO DATA TO EXPORT'); 
+        return; 
+    }
+
+    const rows = ['name,type,auto_detected,pos_x,pos_y,pos_z,height_min,height_max'];
+    
+    allMeshes.forEach(m => {
+        const pos = new THREE.Vector3();
+        m.getWorldPosition(pos);
+        const box = new THREE.Box3().setFromObject(m);
+        
+        const state = m.userData.paintState || 'none';
+        const isAuto = m.userData.autoDetected ? 'true' : 'false';
+
+        rows.push([
+            `"${m.name || 'Unnamed'}"`,
+            state,
+            isAuto,
+            pos.x.toFixed(3), 
+            pos.y.toFixed(3), 
+            pos.z.toFixed(3),
+            box.min.y.toFixed(3),
+            box.max.y.toFixed(3)
+        ].join(','));
+    });
+
+    const blob = new Blob([rows.join('\n')], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `corrosion_report_${Date.now()}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    notify('CSV EXPORTED — ' + allMeshes.length + ' ROWS');
+};
+ 
+// 1. Live Tracking in Tooltip
+function updateTooltip(e, mesh, point) {
+    const tt = document.getElementById('tooltip');
+    if (!mesh || !point) { tt.style.display = 'none'; return; }
+
+    const box = new THREE.Box3().setFromObject(mesh);
+    document.getElementById('tt-name').textContent = mesh.name || 'Unnamed';
+    document.getElementById('tt-type').textContent = (mesh.userData.paintState || 'none').toUpperCase();
+    document.getElementById('tt-pos').textContent = `Mesh Y: ${((box.min.y + box.max.y)/2).toFixed(2)}`;
+    
+    // LIVE XYZ (This is what you'll use for car spawn declaration)
+    const coordStr = `${point.x.toFixed(3)}, ${point.y.toFixed(3)}, ${point.z.toFixed(3)}`;
+    document.getElementById('tt-coords').textContent = `XYZ: ${coordStr}`;
+
+    tt.style.display = 'block';
+    tt.style.left = (e.clientX + 15) + 'px';
+    tt.style.top = (e.clientY - 20) + 'px';
+}
+
+function updateStats() {
+    const track = allMeshes.filter(m => m.userData.paintState === 'track').length;
+    const restricted = allMeshes.filter(m => m.userData.paintState === 'restrict').length;
+    document.getElementById('count-layers').textContent = allMeshes.length;
+    document.getElementById('count-track').textContent = track;
+    document.getElementById('count-restricted').textContent = restricted;
+}
+
+function buildList() {
+    const container = document.getElementById('mesh-list');
+    container.innerHTML = '';
+    allMeshes.forEach(m => {
+        const div = document.createElement('div');
+        div.className = `mesh-item ${m.userData.paintState === 'track' ? 'is-track' : ''}`;
+        div.innerHTML = `<span>${m.name || 'Unnamed'}</span>`;
+        div.onclick = () => {
+            controls.target.copy(m.getWorldPosition(new THREE.Vector3()));
+            controls.update();
+        };
+        container.appendChild(div);
+    });
+}
+
+function autoCenter(obj) {
+    const box = new THREE.Box3().setFromObject(obj);
+    const center = box.getCenter(new THREE.Vector3());
+    const size = box.getSize(new THREE.Vector3()).length();
+    controls.target.copy(center);
+    camera.position.set(center.x + size * 0.5, center.y + size * 0.5, center.z + size * 0.5);
+    controls.update();
+}
+
+document.getElementById('mode-normal').onclick = () => setMode('normal');
+document.getElementById('mode-corrosion').onclick = () => setMode('detect');
+document.getElementById('mode-wire').onclick = () => setMode('wire');
+document.getElementById('mode-height').onclick = () => setMode('height');
+
+document.getElementById('mode-paint').onclick = () => {
+    isPaintMode = !isPaintMode;
+    document.getElementById('mode-paint').classList.toggle('active-pink', isPaintMode);
+    document.getElementById('paint-indicator').classList.toggle('active', isPaintMode);
+    if (!isPaintMode && hoverOverlay) { scene.remove(hoverOverlay); hoverOverlay = null; }
+};
+
+document.getElementById('paint-track').onclick = () => { paintBrush = 'track'; document.getElementById('paint-track').classList.add('active-pink'); document.getElementById('paint-restrict').classList.remove('active-cyan'); };
+document.getElementById('paint-restrict').onclick = () => { paintBrush = 'restrict'; document.getElementById('paint-track').classList.remove('active-pink'); document.getElementById('paint-restrict').classList.add('active-cyan'); };
+
+document.getElementById('file-input').onchange = (e) => loadGLB(URL.createObjectURL(e.target.files[0]));
+
+function notify(msg) {
+    const el = document.getElementById('notif');
+    el.textContent = msg;
+    el.classList.add('show');
+    setTimeout(() => el.classList.remove('show'), 2500);
+}
+
+function animate() {
+    requestAnimationFrame(animate);
+    controls.update();
+    renderer.render(scene, camera);
+}
+
+init();
+</script>
+</body>
+</html>
